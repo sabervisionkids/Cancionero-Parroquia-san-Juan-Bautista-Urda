@@ -172,7 +172,7 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid 
 </x-dc>
 <script type="text/x-dc" data-dc-script>
 class Component extends DCLogic {
-  state = { sem:0, acc:'sharp', notation:'anglo', scale:1, menuHidden:true, darkMode:'light', wakeLockOn:false, chordsHidden:false, celebrations:[], celDetail:null, celMode:null, celAdding:null, celSelected:[], celCreating:false, celNewName:'', celRenameId:null, celRenameName:'', celListOpen:false, celDetailId:null, celActiveId:null, cantoralScrollId:null,  personalCapos:{}, songScales:{}, songSettings:{}, extraSongs:[], addOpen:false, addText:'', addError:'', admin:false, followCel:null, followScale:1, shareUrl:null, shareName:'', printMode:false, ytPlayer:{open:false,videoId:null,url:null,x:20,y:80,embedError:false} };
+  state = { sem:0, acc:'sharp', notation:'anglo', scale:1, menuHidden:true, darkMode:'light', wakeLockOn:false, chordsHidden:false, celebrations:[], celDetail:null, celMode:null, celAdding:null, celSelected:[], celCreating:false, celNewName:'', celRenameId:null, celRenameName:'', celListOpen:false, celDetailId:null, celActiveId:null, cantoralScrollId:null,  personalCapos:{}, songScales:{}, songSettings:{}, extraSongs:[], showTonos:false, addOpen:false, addText:'', addError:'', admin:false, followCel:null, followScale:1, shareUrl:null, shareName:'', printMode:false, ytPlayer:{open:false,videoId:null,url:null,x:20,y:80,embedError:false} };
 
   // Contraseña del administrador (controla las opciones extra: añadir cantos, compartir por QR).
   // Cámbiala aquí si quieres otra. Es un candado sencillo del lado del cliente, suficiente
@@ -448,7 +448,7 @@ class Component extends DCLogic {
     const lines=raw.trim().split('\n');
     const res={title:'',section:'',meta:'',artist:'',number:0,columns:0,youtube:'',chordDiagrams:[],blocks:[]};
     let block=null,seenTitle=false,pendingBreak=false;
-    const flush=()=>{ if(block&&block.lines.length) res.blocks.push(block); block=null; };
+    const flush=()=>{ if(block&&(block.lines.length||block.ref)) res.blocks.push(block); block=null; };
     for(const rawLine of lines){
       const line=rawLine.trim();
       if(line.startsWith('{')&&line.endsWith('}')){
@@ -464,6 +464,9 @@ class Component extends DCLogic {
         else if(k==='chords'||k==='diagramas'){ res.chordDiagrams=v.split('|').map(part=>{ const t=part.trim().split(/\s+/); const nm=t.shift(); const fr=t.slice(0,6).map(x=>/^x$/i.test(x)?-1:parseInt(x,10)); return (nm&&fr.length===6&&fr.every(n=>!isNaN(n)))?{name:nm,frets:fr}:null; }).filter(Boolean); }
         else if(k==='artist'||k==='autor'||k==='author'||k==='subtitle') res.artist=v;
         else if(k==='column_break'||k==='colbreak'||k==='new_column'){ pendingBreak=true; }
+        // {chorus}: "repetir el estribillo" sin escribirlo entero (solo en cantos muy largos, para
+        // que quepan legibles). Las líneas que sigan (p. ej. un final distinto) van debajo.
+        else if(k==='chorus'){ flush(); block={type:'lines',isChorus:true,ref:true,label:v||'Estribillo',lines:[],colBreak:pendingBreak}; pendingBreak=false; }
         else if(k==='start_of_chorus'){ flush(); block={type:'lines',isChorus:true,label:'',lines:[],colBreak:pendingBreak}; pendingBreak=false; }
         else if(k==='end_of_chorus'||k==='end_of_verse'||k==='end_of_tab'||k==='end_of_bridge'||k==='end_of_outro'){ flush(); }
         else if(k==='start_of_verse'||k==='start_of_tab'||k==='start_of_bridge'||k==='start_of_outro'){ flush(); block={type:'lines',isChorus:false,label:v,lines:[],colBreak:pendingBreak}; pendingBreak=false; }
@@ -636,11 +639,7 @@ class Component extends DCLogic {
       '[G]A[A6]- [A]a[D]mén.',
       '{end_of_verse}',
       '',
-      '{start_of_chorus}',
-      'Gloria a [D]Dios [Em]en el [F#m]cielo,',
-      '[Em]y en la tierra [A]paz a los [D]hom[Bm]bres',
-      'que [Em/G]a[Asus4]ma el [A]Se[D]ñor.',
-      '{end_of_chorus}',
+      '{chorus: Estribillo}',
     ].join('\n') }
   ,{ id:'gloria-emmanuel-roque', chordpro:[
       '{title: Gloria (Emmanuel Roque)}',
@@ -2073,7 +2072,7 @@ class Component extends DCLogic {
     // Chord-only line (intro/outro marker): render compactly
     const isChordOnly=segsRaw.every(s=>!(s[1]||'').trim());
     if(isChordOnly){
-      return R('div',{key,style:{color:hideChords?'transparent':rojo,fontWeight:700,fontSize:'0.82em',letterSpacing:'0.04em',marginBottom:'0.4em',whiteSpace:'nowrap'}},
+      return R('div',{key,style:{color:hideChords?'transparent':rojo,fontWeight:700,fontSize:'0.82em',letterSpacing:'0.04em',marginBottom:'0.4em',whiteSpace:'normal'}},
         segsRaw.filter(s=>s[0]).map((s,i)=>R('span',{key:i,style:{marginRight:'0.5em'}},this.trans(s[0])))
       );
     }
@@ -2115,7 +2114,23 @@ class Component extends DCLogic {
         R('span',{style:{fontWeight:isChorus?700:'normal',lineHeight:'1.45',letterSpacing:'0.02em',whiteSpace:'nowrap',color:isHidden?'transparent':undefined}},lyric)
       );
     });
-    return R('div',{key,style:{color:negro,marginBottom:'0.5em',lineHeight:'1',whiteSpace:'nowrap'}},kids);
+    // Las sílabas se agrupan en PALABRAS (un grupo termina donde la letra acaba en espacio) y
+    // la línea puede partirse ENTRE palabras si no cabe: nunca se corta texto por la derecha y
+    // el acorde sigue siempre encima de su sílaba. Si cabe (lo normal), se ve en una sola línea.
+    const words=[]; let cur=[]; const blank=[]; let curBlank=true;
+    segs.forEach((s,i)=>{
+      const ly=String(s[1]||'');
+      cur.push(kids[i]); if(ly.replace(/[\s ]/g,'')) curBlank=false;
+      if(/[\s ]$/.test(ly)){ words.push(cur); blank.push(curBlank); cur=[]; curBlank=true; }
+    });
+    if(cur.length){ words.push(cur); blank.push(curBlank); }
+    // Un acorde suelto sin letra (p. ej. al final: "estar aquí [G]") va PEGADO a la palabra
+    // anterior: nunca baja solo a otra fila dejando un hueco.
+    for(let i=words.length-1;i>0;i--){ if(blank[i] && !blank[i-1]){ words[i-1]=words[i-1].concat(words[i]); words.splice(i,1); blank.splice(i,1); } }
+    // Sangría francesa: si la línea se parte, la continuación entra un poco hacia dentro para
+    // que se vea que es la misma frase (la primera fila no se mueve).
+    return R('div',{key,'data-line':'1',style:{color:negro,marginBottom:'0.5em',lineHeight:'1',display:'flex',flexWrap:'wrap',alignItems:'flex-end',rowGap:'0.25em',paddingLeft:'1.1em'}},
+      words.map((w,i)=>R('span',{key:'w'+i,style:{display:'inline-flex',whiteSpace:'nowrap',alignItems:'flex-end',marginLeft:i===0?'-1.1em':0}},w)));
   }
 
   // ── Chord spacing ─────────────────────────────────────────────
@@ -2277,6 +2292,12 @@ class Component extends DCLogic {
     // separado del canto pero se entienda que es la misma canción (solo afecta a cantos
     // que declaran {start_of_verse: Intro}).
     const introLike=b.label && /^intro/i.test(String(b.label).trim());
+    if(b.ref){
+      const {rojo}=this.pal();
+      return R('div',{key,style:{marginBottom:'1.4em',breakInside:'avoid',breakBefore:'avoid'}},
+        R('div',{style:{fontStyle:'italic',fontWeight:700,color:rojo,fontSize:'1em',lineHeight:1.3,marginBottom:lines.length?'0.35em':0,letterSpacing:'.02em'}},b.label+(lines.length?', terminando:':'')),
+        ...lines);
+    }
     return R('div',{key,style:{marginBottom:introLike?'2em':'1.4em',breakInside:'avoid',breakBefore:'avoid'}},...lines);
   }
 
@@ -2592,14 +2613,20 @@ class Component extends DCLogic {
       });
     };
     const bsz={background:'rgba(0,0,0,.06)',border:'1px solid rgba(0,0,0,.12)',color:'#555',borderRadius:'3px',padding:'1px 6px',cursor:'pointer',fontSize:'11px',lineHeight:1.4,fontFamily:"'EB Garamond',serif",fontStyle:'normal'};
-    const topbar=R('div',{style:{display:'flex',justifyContent:followMode?'center':(printMode?'flex-end':'space-between'),alignItems:'center',fontSize:Math.max(10,Math.round(L.titleFs*0.3))+'px',fontStyle:'italic',textTransform:'uppercase',letterSpacing:'.4px',opacity:.9,color:gris,flex:'0 0 auto'}},
+    // paddingRight: deja libre la esquina donde flota el botón "Menú" (si no, tapaba la sección).
+    const topbar=R('div',{style:{display:'flex',justifyContent:followMode?'center':(printMode?'flex-end':'space-between'),alignItems:'center',fontSize:Math.max(10,Math.round(L.titleFs*0.3))+'px',fontStyle:'italic',textTransform:'uppercase',letterSpacing:'.4px',opacity:.9,color:gris,flex:'0 0 auto',paddingRight:(followMode||printMode)?0:Math.max(0,100-L.padX)+'px',minHeight:'22px'}},
       (followMode||printMode)?null:R('a',{onClick:(e)=>{e.preventDefault();this.goTo('indice');},style:{color:gris,textDecoration:'underline',cursor:'pointer'}},'\u00CDndice'),
       R('span',{},song.section)
     );
     const ytUrl=song.youtube||this.youtubeLinks()[song.id]||'';
-    const titleRow=R('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:'10px',marginTop:printMode?'16px':'8px',marginBottom:printMode?'32px':'12px',flexWrap:'wrap',flex:'0 0 auto'}},
+    // En móvil los controles de tono van plegados: un botón "Tono" junto al título los muestra.
+    // Se resalta si este canto tiene un cambio de tono activo, para que no pase desapercibido.
+    const _tonoActivo=((this.state.songSettings[song.id]||{}).sem||0)!==0 || (this.state.personalCapos[song.id]||0)!==0;
+    const tonoBtn=(L.small && !followMode && !printMode)?R('button',{onClick:()=>this.setState(s=>({showTonos:!s.showTonos})),title:'Mostrar u ocultar tono y transporte',style:{background:this.state.showTonos||_tonoActivo?rojo:'rgba(0,0,0,.06)',color:this.state.showTonos||_tonoActivo?'#fff':'#555',border:'1px solid rgba(0,0,0,.12)',borderRadius:'12px',padding:'2px 9px',fontSize:'12px',fontFamily:"'EB Garamond',serif",fontWeight:700,cursor:'pointer',lineHeight:1.3,flex:'0 0 auto'}},this.state.showTonos?'Tono ▴':'Tono ▾'):null;
+    const titleRow=R('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:L.small?'8px':'10px',marginTop:printMode?'16px':(L.small?'2px':'8px'),marginBottom:printMode?'32px':(L.small?'6px':'12px'),flexWrap:'wrap',flex:'0 0 auto'}},
       R('div',{style:{fontFamily:"'Amaranth',sans-serif",fontStyle:'italic',fontWeight:700,fontSize:L.titleFs+'px',color:rojo,textAlign:'center',lineHeight:1.05}},song.title),
-      (followMode||printMode)?null:this.ytIcon(song,ytUrl)
+      (followMode||printMode)?null:this.ytIcon(song,ytUrl),
+      tonoBtn
     );
 
     const songSt=this.state.songSettings[song.id]||{};
@@ -2619,6 +2646,10 @@ class Component extends DCLogic {
     // Con acordes SOLO se permite agrandar con scroll en el MÓVIL. En tablet/PC (pantalla ancha)
     // se está tocando y NO debe haber scroll → la letra ya está al máximo que cabe: "+" no agranda.
     const _phone=(L.pageW<700);
+    // Pantalla de MÓVIL en cualquier orientación (en horizontal el ancho supera 700 pero la altura
+    // es muy pequeña): ahí se garantiza un tamaño mínimo de lectura.
+    const _smallScreen=(L.pageW<700 || L.vh<520);
+    let _scrollFit=false;
     const _zoom=(!hideChords && _perSongScale>1 && _phone);
     // Feedback del botón "Texto": avisa (grisado) cuando ya no se puede agrandar/reducir más.
     const _atMaxText=(!hideChords && !_phone) ? (_perSongScale>=1) : (_perSongScale>=2.5);
@@ -2626,18 +2657,20 @@ class Component extends DCLogic {
     // Cada control (Mi tono / Transporte / Texto) va en su propio grupo "que no se parte"
     // (whiteSpace:nowrap): así el # y ♭ nunca se separan de Transporte y, al estrecharse en
     // móvil, la fila se parte limpia ENTRE grupos, no dentro.
+    // Móvil estrecho: etiquetas cortas para que los tres grupos quepan en UNA fila.
+    const _narrow=(L.pageW<480);
     const _grp=(kids)=>R('span',{style:{display:'inline-flex',alignItems:'center',gap:'3px',whiteSpace:'nowrap',flex:'0 0 auto'}},kids);
     const _lbl=(t)=>R('span',{style:{opacity:.6,fontStyle:'italic'}},t);
-    const capoRow=R('div',{style:{width:'100%',display:'flex',alignItems:'center',columnGap:'12px',rowGap:'6px',flexWrap:'wrap',marginBottom:'0.6em',paddingBottom:'0.5em',borderBottom:'1px solid rgba(139,26,26,.2)',flex:'0 0 auto',fontSize:'0.82em',color:gris}},
+    const capoRow=R('div',{style:{width:'100%',display:'flex',alignItems:'center',columnGap:_narrow?'8px':'12px',rowGap:'6px',flexWrap:'wrap',marginBottom:'0.6em',paddingBottom:'0.5em',borderBottom:'1px solid rgba(139,26,26,.2)',flex:'0 0 auto',fontSize:'0.82em',color:gris}},
       song.meta?R('span',{key:'meta',style:{opacity:.55,fontStyle:'italic',flex:'0 0 auto'}},song.meta):null,
       _grp([
-        _lbl('Mi tono:'),
+        _lbl(_narrow?'Tono':'Mi tono:'),
         R('button',{key:'a',onClick:()=>setPersonalCapo(Math.max(-11,personalCapo-1)),style:btnSt,title:'Bajar un semitono'},'−'),
         R('span',{key:'b',style:{minWidth:'28px',textAlign:'center',fontStyle:'normal',fontWeight:700,color:personalCapo===0?gris:'#333',fontSize:'0.95em'}},personalCapo===0?'—':(personalCapo>0?'+'+personalCapo:'−'+Math.abs(personalCapo))),
         R('button',{key:'c',onClick:()=>setPersonalCapo(Math.min(11,personalCapo+1)),style:btnSt,title:'Subir un semitono'},'+')
       ]),
       _grp([
-        _lbl('Transporte:'),
+        _lbl(_narrow?'Transp.':'Transporte:'),
         R('button',{key:'a',onClick:()=>setSongSetting({sem:Math.max(-11,songSem-1)}),style:{...btnSt,fontFamily:'system-ui',lineHeight:1}},'▼'),
         R('span',{key:'b',style:{minWidth:'20px',textAlign:'center',fontStyle:'normal',fontWeight:700,color:songSem===0?gris:'#333'}},semLabel),
         R('button',{key:'c',onClick:()=>setSongSetting({sem:Math.min(11,songSem+1)}),style:{...btnSt,fontFamily:'system-ui',lineHeight:1}},'▲'),
@@ -2646,9 +2679,9 @@ class Component extends DCLogic {
       ]),
       R('div',{key:'sp',style:{flex:'1 1 auto',minWidth:'6px'}}),
       _grp([
-        _lbl('Texto:'),
-        R('button',{key:'a',onClick:()=>{ if(!_atMinText) setSongScale(-0.1); },disabled:_atMinText,title:_atMinText?'Tamaño mínimo':'Reducir texto',style:_atMinText?{...bsz,opacity:.35,cursor:'default'}:(_perSongScale<1?{...bsz,background:rojo,color:'#fff',border:'none',fontWeight:700}:bsz)},'−'),
-        R('button',{key:'b',onClick:()=>{ if(!_atMaxText) setSongScale(+0.1); },disabled:_atMaxText,title:_atMaxText?'Tamaño máximo':'Agrandar texto',style:_atMaxText?{...bsz,opacity:.35,cursor:'default'}:(_perSongScale>1?{...bsz,background:rojo,color:'#fff',border:'none',fontWeight:700}:bsz)},'+')
+        _narrow?null:_lbl('Texto:'),
+        R('button',{key:'a',onClick:()=>{ if(!_atMinText) setSongScale(-0.1); },disabled:_atMinText,title:_atMinText?'Tamaño mínimo':'Reducir texto',style:_atMinText?{...bsz,opacity:.35,cursor:'default'}:(_perSongScale<1?{...bsz,background:rojo,color:'#fff',border:'none',fontWeight:700}:bsz)},_narrow?'A−':'−'),
+        R('button',{key:'b',onClick:()=>{ if(!_atMaxText) setSongScale(+0.1); },disabled:_atMaxText,title:_atMaxText?'Tamaño máximo':'Agrandar texto',style:_atMaxText?{...bsz,opacity:.35,cursor:'default'}:(_perSongScale>1?{...bsz,background:rojo,color:'#fff',border:'none',fontWeight:700}:bsz)},_narrow?'A+':'+')
       ])
     );
 
@@ -2670,10 +2703,6 @@ class Component extends DCLogic {
     // "Texto +" con acordes EN MÓVIL: al AGRANDAR (escala>1) pasamos a 1 columna y dejamos que la
     // letra crezca (base×escala) ACEPTANDO scroll, en vez de achicarla para caber.
     if(_zoom) _nCols=1;
-    const _groups=this.splitColumns(_blocks,_nCols);
-    const colEl=_nCols<=1
-      ? R('div',{style:{flex:'1 1 0',minWidth:0,overflow:'visible'}},_blocks.map((b,i)=>this.renderBlock(b,'b'+i,hideChords)))
-      : R(React.Fragment,null,_groups.map((g,ci)=>R('div',{key:'col'+ci,style:{flex:'1 1 0',minWidth:0,overflow:'visible'}},g.map((b,i)=>this.renderBlock(b,'c'+ci+'b'+i,hideChords)))));
     // Tamaño de letra 100% analítico (no lee el DOM): rápido y sin reflows.
     let fittedFs=24;
     // El tamaño lo decide el ajuste automático a una página; _perSongScale/_globalScale son
@@ -2695,13 +2724,20 @@ class Component extends DCLogic {
       const chScale=Math.min(_perSongScale,1)*_globalScale;
       try{fittedFs=this.estimateFontSize(_blocks,_nCols,chScale,_diagReserve);}catch(e){console.error('estimateFontSize error',e,song.id);}
     }
-    const cols=R('div',{'data-cols':'1',style:{width:'100%',flex:'0 0 auto',minHeight:0,display:'flex',flexDirection:'row',justifyContent:'space-between',gap:L.gap+'px',position:'relative',zIndex:1,overflow:'visible',fontSize:(fittedFs||24)+'px'}},colEl);
+    const _groups=this.splitColumns(_blocks,_nCols);
+    // Una sola columna en pantalla ancha: el bloque se CENTRA (no queda pegado a la izquierda
+    // con media pantalla vacía). En móvil ocupa todo el ancho.
+    const _center=(_nCols<=1 && !_smallScreen && !printMode);
+    const colEl=_nCols<=1
+      ? R('div',{style:{flex:_center?'0 1 auto':'1 1 0',minWidth:0,overflow:'visible'}},_blocks.map((b,i)=>this.renderBlock(b,'b'+i,hideChords)))
+      : R(React.Fragment,null,_groups.map((g,ci)=>R('div',{key:'col'+ci,style:{flex:'1 1 0',minWidth:0,overflow:'visible'}},g.map((b,i)=>this.renderBlock(b,'c'+ci+'b'+i,hideChords)))));
+    const cols=R('div',{'data-cols':'1',style:{width:'100%',flex:'0 0 auto',minHeight:0,display:'flex',flexDirection:'row',justifyContent:_center?'center':'space-between',gap:L.gap+'px',position:'relative',zIndex:1,overflow:'visible',fontSize:(fittedFs||24)+'px'}},colEl);
 
     const bodyWrap=R('div',{'data-bodywrap':'1',onScroll:(e)=>this._scrollHint(e.currentTarget),style:{flex:'1 1 auto',minHeight:0,display:'flex',flexDirection:'column',alignItems:'stretch',overflowY:'auto',overflowX:_zoom?'auto':'hidden'}},
-      (followMode||printMode)?null:capoRow, _diagrams?this.renderChordDiagrams(_diagrams):null, cols
+      (followMode||printMode||(L.small&&!this.state.showTonos))?null:capoRow, _diagrams?this.renderChordDiagrams(_diagrams):null, cols
     );
 
-    const footer=R('div',{style:{position:'absolute',bottom:'18px',left:0,right:0,fontSize:'13px',color:gris,borderTop:'1px solid rgba(139,26,26,.12)',padding:'6px '+(L.padX+16)+'px 0',zIndex:2,display:'flex',alignItems:'baseline',justifyContent:'space-between',gap:'14px'}},
+    const footer=R('div',{style:{position:'absolute',bottom:L.small?'3px':'18px',left:0,right:0,fontSize:L.small?'11px':'13px',color:gris,borderTop:'1px solid rgba(139,26,26,.12)',padding:(L.small?'3px ':'6px ')+(L.padX+(L.small?4:16))+'px 0',zIndex:2,display:'flex',alignItems:'baseline',justifyContent:'space-between',gap:'14px'}},
       song.artist?R('span',{style:{fontSize:'12px',fontStyle:'italic',letterSpacing:'.3px',color:gris,minWidth:0,flex:'1 1 auto',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},'Origen: '+song.artist):R('span',{style:{flex:'1 1 auto'}}),
       R('span',{style:{flexShrink:0,fontWeight:700}},String(song.sectionPage||''))
     );
@@ -2716,7 +2752,7 @@ class Component extends DCLogic {
       wm,
       footer,
       scrollHint,
-      R('div',{style:{position:'relative',zIndex:1,flex:'1 1 auto',minHeight:0,display:'flex',flexDirection:'column',width:'100%',padding:L.padY+'px '+L.padX+'px 48px'}},
+      R('div',{style:{position:'relative',zIndex:1,flex:'1 1 auto',minHeight:0,display:'flex',flexDirection:'column',width:'100%',padding:L.padY+'px '+L.padX+'px '+(L.small?'26px':'48px')}},
 
         topbar,titleRow,bodyWrap
       )
@@ -2843,7 +2879,49 @@ class Component extends DCLogic {
       const nf=Math.max(6, Math.floor(cur*ratio));
       if(Math.abs(nf-cur)>=1) cols.style.fontSize=nf+'px';
     }
-    const _bw=w.querySelector('[data-bodywrap]'); if(_bw) this._scrollHint(_bw);
+    // Líneas que se han partido por muy poco (la estimación de anchos es aproximada): si
+    // reduciendo ≤6% vuelven a caber en una fila, se reduce — una línea entera se lee mejor.
+    try{
+      let need=1;
+      cols.querySelectorAll('[data-line]').forEach(d=>{
+        const ws=d.children; if(ws.length<2) return;
+        if(ws[ws.length-1].offsetTop===ws[0].offsetTop) return; // no se ha partido
+        let sum=0; for(const x of ws) sum+=x.offsetWidth;
+        const r=d.clientWidth/sum; if(r>=0.94 && r<need) need=r;
+      });
+      if(need<1){
+        const cur=parseFloat(cols.style.fontSize)||parseFloat(getComputedStyle(cols).fontSize)||24;
+        cols.style.fontSize=Math.max(6,Math.floor(cur*need*0.995))+'px';
+      }
+    }catch(_){}
+    // El canto ENTERO debe caber en la pantalla (sin scroll, para quien está tocando): si algo
+    // desborda por abajo (líneas partidas, estimación optimista), se reduce poco a poco.
+    const _bw=w.querySelector('[data-bodywrap]');
+    if(_bw && !this._printMode && _bw.scrollHeight>_bw.clientHeight+2){
+      // Búsqueda del MAYOR tamaño que cabe (al reducir, líneas partidas vuelven a una fila y se
+      // libera sitio; reducir a pasos fijos se quedaba corto y dejaba hueco abajo).
+      const cur=parseFloat(cols.style.fontSize)||parseFloat(getComputedStyle(cols).fontSize)||24;
+      const ok=(f)=>{ cols.style.fontSize=f+'px'; return _bw.scrollHeight<=_bw.clientHeight+2; };
+      let lo=6, hi=cur;
+      if(!ok(lo)){ cols.style.fontSize=lo+'px'; }
+      else{
+        for(let i=0;i<8 && hi-lo>0.25;i++){ const m=(lo+hi)/2; if(ok(m)) lo=m; else hi=m; }
+        cols.style.fontSize=(Math.floor(lo*4)/4)+'px';
+      }
+    } else if(_bw && !this._printMode && !this.state.chordsHidden && !this.state.followCel && (this.state.songScales[_sid]||1)>=1){
+      // Si SOBRA sitio abajo (el tamaño lo frenaba la línea más ancha), la letra CRECE hasta
+      // llenar la pantalla, permitiendo que alguna línea larga se parta en 2 filas como mucho.
+      const cur=parseFloat(cols.style.fontSize)||parseFloat(getComputedStyle(cols).fontSize)||24;
+      const used=()=>Math.max(...Array.prototype.map.call(cols.children,c=>c.scrollHeight));
+      if(used()<_bw.clientHeight*0.9){
+        const rowsOk=()=>{ for(const d of cols.querySelectorAll('[data-line]')){ const t=new Set(); for(const x of d.children) t.add(x.offsetTop); if(t.size>2) return false; } return true; };
+        const ok=(f)=>{ cols.style.fontSize=f+'px'; return _bw.scrollHeight<=_bw.clientHeight+2 && rowsOk(); };
+        let lo=cur, hi=Math.min(44, cur*2.2);
+        for(let i=0;i<8 && hi-lo>0.25;i++){ const m=(lo+hi)/2; if(ok(m)) lo=m; else hi=m; }
+        cols.style.fontSize=(Math.floor(lo*4)/4)+'px';
+      }
+    }
+    if(_bw) this._scrollHint(_bw);
   }
   _correctVisibleFits(){
     const c=document.querySelector('[data-scroll]'); if(!c) return;
@@ -2903,6 +2981,7 @@ class Component extends DCLogic {
     let t=0;
     for(const b of blist){
       for(const line of b.lines) t+= hc ? 1.8 : (line.some(s=>s[0])?2.9:1.95);
+      if(b.ref) t+=1.4;
       t+=1.5;
     }
     return t;
@@ -2981,7 +3060,8 @@ class Component extends DCLogic {
       const fontW=colW/maxLineEm;
       const maxColEms=Math.max(...this.splitColumns(blocks,n).map(g=>this.blockEms(g)))||1;
       const fontH=L.availH/maxColEms;
-      const fs=Math.min(fontH,fontW);
+      let fs=Math.min(fontH,fontW);
+      if(!this._hideChordsFit && !this._printMode){ const wf=this._fitWithWrap(blocks,n,L.availH,colW); if(wf>fs*1.08) fs=wf; }
       fsArr[n]=fs;
       if(fs>bestFs){ bestFs=fs; bestN=n; }
       if(fs>=target) return n; // el MENOR nº de columnas que alcanza el tamaño cómodo
@@ -3013,6 +3093,17 @@ class Component extends DCLogic {
     // (y que quepa entero sin scroll), con un tope para no perder legibilidad.
     const pageW=Math.min(vw,1280);
     const pageH=Math.max(320,vh);
+    // MÓVIL (vertical u horizontal): todo el espacio posible para la letra — márgenes finos,
+    // cabecera y pie compactos y los controles de tono plegados tras el botón "Tono".
+    const small=(vw<700 || vh<520);
+    if(small){
+      const padX=vw<700?12:22, padY=6, titleFs=vw<700?22:20, gap=14;
+      const ctrlH=this.state.showTonos?36:0;
+      const chromeH=padY+26/*pie compacto*/+16/*topbar*/+Math.round(titleFs*1.15)+8/*márgenes título*/+ctrlH+6;
+      const availH=Math.max(120,pageH-chromeH), availW=pageW-padX*2;
+      this._L={vw,vh,pageW,pageH,padX,padY,titleFs,gap,availH,availW,small:true};
+      return this._L;
+    }
     const padX=Math.max(14,Math.min(60,Math.round(pageW*0.055)));
     const padY=Math.max(12,Math.min(40,Math.round(pageH*0.022)));
     // Título proporcionado: en pantallas grandes (tablet/PC) no lo dejamos gigante (antes hasta
@@ -3070,6 +3161,35 @@ class Component extends DCLogic {
     return max;
   }
 
+  // Tamaño MÁXIMO al que cabe el canto en n columnas PERMITIENDO que alguna línea larga se
+  // parta en 2 filas (por palabras). Para cada tamaño candidato calcula cuántas filas ocupa cada
+  // línea en su columna real y comprueba que la columna más alta cabe en la pantalla. Así una
+  // sola línea larga ya no obliga a encoger TODO el canto.
+  _fitWithWrap(blocks,n,availH,colW){
+    if(this._hideChordsFit) return 0;
+    const groups=this.splitColumns(blocks,n);
+    const gW=groups.map(g=>g.map(b=>{ const a=b.lines.map(l=>({w:this._lineWidthEm(l),h:(l.some(s=>s[0])?2.9:1.95)})); if(b.ref) a.push({w:0,h:1.4}); return a; }));
+    const fits=(f)=>{
+      for(const g of gW){
+        let em=0;
+        for(const b of g){
+          for(const l of b){
+            const rows=Math.max(1,Math.ceil((l.w*f)/(colW*0.94)));
+            if(rows>2) return false;            // nunca una línea en 3 filas o más
+            em+=l.h+(rows-1)*(l.h-0.25);
+          }
+          em+=1.5;
+        }
+        if(em*f>availH*0.97) return false;
+      }
+      return true;
+    };
+    let lo=6, hi=44;
+    if(!fits(lo)) return 0;
+    for(let i=0;i<16;i++){ const mid=(lo+hi)/2; if(fits(mid)) lo=mid; else hi=mid; }
+    return lo;
+  }
+
   // Tamaño de fuente óptimo: el MAYOR que cabe a la vez en ALTO y en ANCHO del área
   // real disponible (por columna), sin recortes ni scroll innecesario.
   estimateFontSize(blocks, nCols, songScale, reserveH){
@@ -3093,9 +3213,16 @@ class Component extends DCLogic {
     const maxFs=this._printMode?20:(this._hideChordsFit?27:44);
     // Tamaño base = el mayor que hace caber el canto ENTERO en una página (fitFs). La escala
     // del usuario (botones Texto +/–) parte de ahí: puede AGRANDAR o reducir.
-    const fitFs=Math.min(fontH,fontW);
+    let fitFs=Math.min(fontH,fontW);
+    // Si dejando que alguna línea larga se parta en 2 filas la letra gana claramente (≥8%),
+    // se usa ese tamaño (la línea partida se lee mucho mejor que todo el canto diminuto).
+    let wrapOk=false;
+    if(!this._hideChordsFit && !this._printMode){
+      const wf=this._fitWithWrap(blocks,n,availH,colW);
+      if(wf>fitFs*1.08){ fitFs=wf; wrapOk=true; }
+    }
     let fs=fitFs*sc;
-    fs=Math.min(fs, fontW, maxFs);
+    fs=Math.min(fs, wrapOk?Infinity:fontW, maxFs);
     // El suelo de legibilidad NUNCA debe forzar desborde: si el canto no cabe ni a minFs
     // (canto muy largo en móvil), se respeta fitFs (más pequeño) para NO tener que hacer
     // scroll — regla del usuario: un cancionero para tocar no se desplaza.
@@ -3243,7 +3370,37 @@ class Component extends DCLogic {
   }
 
 
+  // ── Pedal Bluetooth / teclado: pasar de página ─────────────────
+  // Los pedales de partituras envían teclas (AvPág/RePág, flechas o espacio). Siguiente:
+  // AvPág, ↓, →, espacio. Anterior: RePág, ↑, ←. Se ignora si se está escribiendo en un campo.
+  _pageStep(dir){
+    const c=document.querySelector('[data-scroll]'); if(!c) return;
+    const pages=Array.prototype.slice.call(c.querySelectorAll(':scope > [data-page]')); if(!pages.length) return;
+    const y=c.scrollTop; let cur=0, best=Infinity;
+    pages.forEach((p,i)=>{ const d=Math.abs(p.offsetTop-y); if(d<best){ best=d; cur=i; } });
+    // Pisadas seguidas: si la página aún se está moviendo, se cuenta desde el destino anterior
+    // (si no, la segunda pisada rápida se perdía).
+    const now=Date.now();
+    if(this._pedalT && now-this._pedalT<900 && this._pedalIdx!=null) cur=this._pedalIdx;
+    const next=Math.max(0,Math.min(pages.length-1,cur+dir));
+    this._pedalIdx=next; this._pedalT=now;
+    if(next!==cur || Math.abs(pages[next].offsetTop-y)>2) c.scrollTo({top:pages[next].offsetTop,behavior:'smooth'});
+  }
+  _onPedalKey(e){
+    const t=e.target, tag=(t&&t.tagName||'').toLowerCase();
+    if(tag==='input'||tag==='textarea'||tag==='select'||(t&&t.isContentEditable)) return;
+    if(e.ctrlKey||e.metaKey||e.altKey) return;
+    if(this.state.addOpen||this.state.celListOpen||this.state.celDetailId||this.state.shareUrl||this.state.celAdding) return;
+    const k=e.key;
+    const fwd=(k==='PageDown'||k==='ArrowDown'||k==='ArrowRight'||k===' '||k==='Spacebar');
+    const back=(k==='PageUp'||k==='ArrowUp'||k==='ArrowLeft');
+    if(!fwd&&!back) return;
+    e.preventDefault();
+    this._pageStep(fwd?1:-1);
+  }
   componentDidMount(){
+    this._pedalHandler=(e)=>this._onPedalKey(e);
+    window.addEventListener('keydown',this._pedalHandler);
     // Limpiar correctedFonts si la versión no coincide (e.g. tras hot-reload con layout cambiado)
     this._fontCache={}; // limpia caché en cada montaje (hot-reload incluido)
     try{ const cl=localStorage.getItem('cantoral_cels'); if(cl) this.setState({celebrations:JSON.parse(cl)}); }catch(_){}
@@ -3294,7 +3451,7 @@ class Component extends DCLogic {
     document.addEventListener('visibilitychange',this._visHandler);
   }
   componentDidUpdate(){ this.scheduleFit(); this._applyDark(); this._observePages(); }
-  componentWillUnmount(){ window.removeEventListener('resize',this._onResize); try{ if(window.visualViewport) window.visualViewport.removeEventListener('resize',this._onResize); }catch(_){} try{ const _sc=document.querySelector('[data-scroll]'); if(_sc&&this._onScroll) _sc.removeEventListener('scroll',this._onScroll); }catch(_){} clearTimeout(this._fitTimer); clearTimeout(this._rzT); clearTimeout(this._scrollT); try{ if(this._io) this._io.disconnect(); }catch(_){} if(this._mDiv) this._mDiv.remove(); if(this._mq&&this._mqHandler) this._mq.removeEventListener('change',this._mqHandler); if(this._visHandler) document.removeEventListener('visibilitychange',this._visHandler); if(this._wakeLock) this._wakeLock.release(); if(this._ytMsgHandler) window.removeEventListener('message',this._ytMsgHandler); }
+  componentWillUnmount(){ if(this._pedalHandler) window.removeEventListener('keydown',this._pedalHandler); window.removeEventListener('resize',this._onResize); try{ if(window.visualViewport) window.visualViewport.removeEventListener('resize',this._onResize); }catch(_){} try{ const _sc=document.querySelector('[data-scroll]'); if(_sc&&this._onScroll) _sc.removeEventListener('scroll',this._onScroll); }catch(_){} clearTimeout(this._fitTimer); clearTimeout(this._rzT); clearTimeout(this._scrollT); try{ if(this._io) this._io.disconnect(); }catch(_){} if(this._mDiv) this._mDiv.remove(); if(this._mq&&this._mqHandler) this._mq.removeEventListener('change',this._mqHandler); if(this._visHandler) document.removeEventListener('visibilitychange',this._visHandler); if(this._wakeLock) this._wakeLock.release(); if(this._ytMsgHandler) window.removeEventListener('message',this._ytMsgHandler); }
 
   // Modo "seguir": único control disponible = agrandar/reducir la letra. Botones flotantes
   // discretos (no hay barra de acordes/tono/cejilla en este modo). La preferencia se guarda.
