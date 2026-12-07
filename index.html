@@ -2407,9 +2407,8 @@ class Component extends DCLogic {
     // que declaran {start_of_verse: Intro}).
     const introLike=b.label && /^intro/i.test(String(b.label).trim());
     if(b.ref){
-      const {rojo}=this.pal();
       return R('div',{key,style:{marginBottom:'1.4em',breakInside:'avoid',breakBefore:'avoid'}},
-        R('div',{style:{fontStyle:'italic',fontWeight:700,color:rojo,fontSize:'1em',lineHeight:1.3,marginBottom:lines.length?'0.35em':0,letterSpacing:'.02em'}},b.label+(lines.length?', terminando:':'')),
+        R('div',{style:{fontWeight:700,color:negro,fontSize:'1em',lineHeight:1.3,marginBottom:lines.length?'0.35em':0,letterSpacing:'.02em'}},b.label+(lines.length?', terminando:':'')),
         ...lines);
     }
     return R('div',{key,style:{marginBottom:introLike?'2em':'1.4em',breakInside:'avoid',breakBefore:'avoid'}},...lines);
@@ -2866,7 +2865,7 @@ class Component extends DCLogic {
     const colEl=_nCols<=1
       ? R('div',{style:{flex:_center?'0 1 auto':'1 1 0',minWidth:0,overflow:'visible'}},_blocks.map((b,i)=>this.renderBlock(b,'b'+i,hideChords)))
       : R(React.Fragment,null,_groups.map((g,ci)=>R('div',{key:'col'+ci,style:{flex:'1 1 0',minWidth:0,overflow:'visible'}},g.map((b,i)=>this.renderBlock(b,'c'+ci+'b'+i,hideChords)))));
-    const cols=R('div',{'data-cols':'1',style:{width:'100%',flex:'0 0 auto',minHeight:0,display:'flex',flexDirection:'row',justifyContent:_center?'center':'space-between',gap:L.gap+'px',position:'relative',zIndex:1,overflow:'visible',fontSize:(fittedFs||24)+'px'}},colEl);
+    const cols=R('div',{'data-cols':'1','data-wrapok':this._allowWrap?'1':'0',style:{width:'100%',flex:'0 0 auto',minHeight:0,display:'flex',flexDirection:'row',justifyContent:_center?'center':'space-between',gap:L.gap+'px',position:'relative',zIndex:1,overflow:'visible',fontSize:(fittedFs||24)+'px'}},colEl);
 
     const bodyWrap=R('div',{'data-bodywrap':'1',onScroll:(e)=>this._scrollHint(e.currentTarget),style:{flex:'1 1 auto',minHeight:0,display:'flex',flexDirection:'column',alignItems:'stretch',overflowY:'auto',overflowX:_zoom?'auto':'hidden'}},
       (followMode||printMode||(L.small&&!this.state.showTonos))?null:capoRow, _diagrams?this.renderChordDiagrams(_diagrams):null, cols
@@ -3062,10 +3061,24 @@ class Component extends DCLogic {
       const cur=parseFloat(cols.style.fontSize)||parseFloat(getComputedStyle(cols).fontSize)||24;
       const used=()=>Math.max(...Array.prototype.map.call(cols.children,c=>c.scrollHeight));
       if(used()<_bw.clientHeight*0.9){
-        const rowsOk=()=>{ const ls=cols.querySelectorAll('[data-line]'); let w=0; for(const d of ls){ const t=new Set(); for(const x of d.children) t.add(x.offsetTop); if(t.size>2) return false; if(t.size>1) w++; } return w<=Math.max(1,Math.floor(ls.length*0.6)); };
+        const rowsOk=()=>{ const ls=cols.querySelectorAll('[data-line]'); let w=0; for(const d of ls){ const t=new Set(); for(const x of d.children) t.add(x.offsetTop); if(t.size>2) return false; if(t.size>1) w++; } return w<=Math.max(1,Math.floor(ls.length*(this._L&&this._L.pageW>=700?0.12:0.6))); };
         const ok=(f)=>{ cols.style.fontSize=f+'px'; return _bw.scrollHeight<=_bw.clientHeight+2 && rowsOk(); };
         let lo=cur, hi=Math.min(44, cur*2.2);
         for(let i=0;i<8 && hi-lo>0.25;i++){ const m=(lo+hi)/2; if(ok(m)) lo=m; else hi=m; }
+        cols.style.fontSize=(Math.floor(lo*4)/4)+'px';
+      }
+    }
+    // Tablet/PC: hay sitio de sobra, así que las líneas van ENTERAS. Si el cálculo de anchos se
+    // quedó corto y se parten demasiadas (>12%), se reduce lo justo para que vuelvan a una fila.
+    if(_bw && !this._printMode && this._L && this._L.pageW>=700 && cols.getAttribute('data-wrapok')!=='1' && !this.state.chordsHidden && (this.state.songScales[_sid]||1)>=1){
+      const ls=cols.querySelectorAll('[data-line]');
+      const wrapped=()=>{ let w=0; for(const d of ls){ const ws=d.children; if(ws.length>1 && ws[ws.length-1].offsetTop!==ws[0].offsetTop) w++; } return w; };
+      const lim=Math.max(1,Math.floor(ls.length*0.12));
+      if(wrapped()>lim){
+        const cur=parseFloat(cols.style.fontSize)||parseFloat(getComputedStyle(cols).fontSize)||24;
+        const ok=(f)=>{ cols.style.fontSize=f+'px'; return wrapped()<=lim && _bw.scrollHeight<=_bw.clientHeight+2; };
+        let lo=Math.min(12,cur), hi=cur;
+        if(ok(lo)){ for(let i=0;i<8 && hi-lo>0.25;i++){ const m=(lo+hi)/2; if(ok(m)) lo=m; else hi=m; } }
         cols.style.fontSize=(Math.floor(lo*4)/4)+'px';
       }
     }
@@ -3165,6 +3178,23 @@ class Component extends DCLogic {
     n=Math.max(1,Math.min(n,blocks.length));
     if(n<=1) return [blocks];
     const h=blocks.map(b=>this.blockEms([b]));
+    // Reparto ÓPTIMO en orden: se prueban todos los cortes entre estrofas y se elige el que deja
+    // la columna más alta lo más baja posible (columnas equilibradas). A igualdad, la columna
+    // izquierda algo más larga que la derecha (lectura natural). Si hay saltos de columna
+    // forzados se usa el reparto clásico.
+    if(!blocks.some((b,i)=>i>0&&b.colBreak)){
+      const N=blocks.length, pre=[0]; h.forEach(x=>pre.push(pre[pre.length-1]+x));
+      let best=null, bestKey=null;
+      // enumerar los n-1 cortes posibles entre estrofas
+      const out=[]; const pick=(from,k,acc)=>{ if(k===0){ out.push(acc); return; } for(let e=from;e<=N-k;e++) pick(e+1,k-1,acc.concat([e])); };
+      pick(1,n-1,[]);
+      for(const cs of out){
+        const b=[0,...cs,N]; const hs=[]; for(let k=1;k<b.length;k++) hs.push(pre[b[k]]-pre[b[k-1]]);
+        const mx=Math.max(...hs);
+        if(!bestKey||mx<bestKey[0]-1e-6||(Math.abs(mx-bestKey[0])<1e-6&&hs[0]>-bestKey[1])){ bestKey=[mx,-hs[0]]; best=b; }
+      }
+      if(best){ const g=[]; for(let k=1;k<best.length;k++) g.push(blocks.slice(best[k-1],best[k])); return g; }
+    }
     const groups=[];
     let i=0, colsLeft=n, remain=h.reduce((a,x)=>a+x,0);
     while(colsLeft>1 && i<blocks.length){
@@ -3191,7 +3221,7 @@ class Component extends DCLogic {
   // prefiriendo menos columnas salvo que añadir una mejore el tamaño de forma clara.
   chooseColumnCount(blocks){
     const L=this._L||this._computeLayout();
-    if(blocks.length<=1) return 1;
+    if(blocks.length<=1){ this._allowWrap=L.pageW<700 || Math.min(L.availH/(this.blockEms(blocks)||1), L.availW/(this._maxLineEm(blocks)||1))<15; return 1; }
     const maxLineEm=this._maxLineEm(blocks)||1;
     const minFont=9;
     // ancho mínimo por columna para que la línea más larga quepa a tamaño legible
@@ -3203,6 +3233,13 @@ class Component extends DCLogic {
     // Se PREFIERE la MENOR cantidad de columnas: se usa 1 salvo que la letra quede pequeña.
     // Solo se añaden columnas cuando con menos no se alcanza un tamaño cómodo de lectura.
     const target = L.pageW>=700 ? 17 : 14;
+    // Tablet/PC: solo se permite partir líneas si NINGÚN nº de columnas deja la letra ≥15px
+    // con las líneas enteras (cantos muy largos). Si no, las líneas van siempre enteras.
+    if(L.pageW>=700){
+      let bestNoWrap=0;
+      for(let n=1;n<=cap;n++){ const colW=(L.availW-(n-1)*L.gap)/n; const mh=Math.max(...this.splitColumns(blocks,n).map(g=>this.blockEms(g)))||1; bestNoWrap=Math.max(bestNoWrap,Math.min(L.availH/mh,colW/maxLineEm)); }
+      this._allowWrap=bestNoWrap<15;
+    } else this._allowWrap=true;
     let bestN=1, bestFs=-1; const fsArr=[];
     for(let n=1;n<=cap;n++){
       const colW=(L.availW-(n-1)*L.gap)/n;
@@ -3210,11 +3247,15 @@ class Component extends DCLogic {
       const maxColEms=Math.max(...this.splitColumns(blocks,n).map(g=>this.blockEms(g)))||1;
       const fontH=L.availH/maxColEms;
       let fs=Math.min(fontH,fontW);
-      if(!this._hideChordsFit && !this._printMode){ const wf=this._fitWithWrap(blocks,n,L.availH,colW); if(wf>fs*1.08) fs=wf; }
+      if(!this._hideChordsFit && !this._printMode && this._allowWrap){ const wf=this._fitWithWrap(blocks,n,L.availH,colW); if(wf>fs*1.08) fs=wf; } // en tablet/PC no se parten líneas salvo que la letra quede pequeña
       fsArr[n]=fs;
       if(fs>bestFs){ bestFs=fs; bestN=n; }
-      if(fs>=target) return n; // el MENOR nº de columnas que alcanza el tamaño cómodo
+      if(L.pageW<700 && fs>=target) return n; // móvil: el MENOR nº de columnas que alcanza el tamaño cómodo
     }
+    // Tablet/PC: se usa menos columnas solo si la letra no pierde mucho (>=80% del mejor; >=92% si es
+    // un canto largo de letra pequeña) o ya es
+    // grande (>=26px). Así un canto no queda en una columna estrecha con media página vacía.
+    if(L.pageW>=700){ const r=bestFs<22?0.92:0.80; for(let n=1;n<=cap;n++){ if(fsArr[n]>=bestFs*r || fsArr[n]>=26) return n; } return bestN; }
     // Ninguno alcanza el "target": se PREFIERE menos columnas — el MENOR nº cuyo tamaño esté
     // dentro del 90% del mejor (no se añade una columna por una mejora mínima, p.ej. Jesús amigo).
     for(let n=1;n<=cap;n++){ if(fsArr[n]>=bestFs*0.90) return n; }
@@ -3370,7 +3411,7 @@ class Component extends DCLogic {
     // Si dejando que alguna línea larga se parta en 2 filas la letra gana claramente (≥8%),
     // se usa ese tamaño (la línea partida se lee mucho mejor que todo el canto diminuto).
     let wrapOk=false;
-    if(!this._hideChordsFit && !this._printMode){
+    if(!this._hideChordsFit && !this._printMode && (L.pageW<700 || this._allowWrap)){ // tablet/PC: líneas enteras salvo cantos muy largos
       const wf=this._fitWithWrap(blocks,n,availH,colW);
       if(wf>fitFs*1.08){ fitFs=wf; wrapOk=true; }
     }
