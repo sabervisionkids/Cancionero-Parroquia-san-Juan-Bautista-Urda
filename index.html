@@ -23,7 +23,7 @@
   // Versión de esta página (debe coincidir con CACHE de service-worker.js). En iPad/iPhone la app
   // instalada se queda abierta en segundo plano y al volver NO recarga: al volver a primer plano
   // (y al abrir) se comprueba si hay versión nueva publicada y, si la hay, se recarga sola.
-  window.APP_VERSION = 'cantoral-v59';
+  window.APP_VERSION = 'cantoral-v61';
   (function(){
     var busy=false, last=0;
     function check(){
@@ -2634,9 +2634,30 @@ class Component extends DCLogic {
 
   // ── Páginas ────────────────────────────────────────────────────
   renderCover(){
-    const R=React.createElement,{bg}=this.pal();
-    return R('section',{key:'cover','data-page':'1',style:{overflow:'hidden',background:bg,display:'flex',alignItems:'center',justifyContent:'center'}},
-      R('img',{src:window.__resources&&window.__resources.portadaPng||'assets/portada-w.jpg',alt:'Cancionero',style:{maxWidth:'100%',maxHeight:'100%',objectFit:'contain'}}));
+    // Portada compuesta (no una imagen fija): la textura de papel cubre TODA la pantalla y encima
+    // van el título, el escudo y el pie. Así se adapta a cualquier pantalla sin bandas lisas.
+    const R=React.createElement;
+    const L=this._L||this._computeLayout();
+    const W=L.pageW, H=L.pageH, rojo='#8B1A1A';
+    const land=W>H*1.05;
+    const titleFs=Math.round(Math.min(W*0.15, H*(land?0.12:0.085), 120));
+    const subFs=Math.round(titleFs*0.52);
+    const urdaFs=Math.round(titleFs*0.3);
+    const escH=Math.round(Math.min(H*(land?0.6:0.62), W*0.95*454/320)); // la imagen trae margen vacío arriba y abajo
+    const papel=(window.__resources&&window.__resources.papelPng)||'assets/papel-w.jpg';
+    const escudo=(window.__resources&&window.__resources.escudoPng)||'assets/escudo-w.png';
+    const font={fontFamily:"'Playfair Display',serif",color:rojo,textAlign:'center'};
+    return R('section',{key:'cover','data-page':'1',style:{overflow:'hidden',position:'relative',background:'#F4EFE6'}},
+      R('div',{style:{position:'absolute',inset:0,backgroundImage:"url('"+papel+"')",backgroundSize:'cover',backgroundPosition:'center',zIndex:0}}),
+      R('div',{style:{position:'absolute',inset:0,background:'radial-gradient(ellipse at center, rgba(255,253,248,.35) 0%, rgba(240,232,218,0) 60%, rgba(200,185,160,.18) 100%)',zIndex:0}}),
+      R('div',{style:{position:'relative',zIndex:1,height:'100%',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'space-evenly',padding:Math.round(H*0.03)+'px '+L.padX+'px'}},
+        R('div',{style:{...font,fontWeight:900,fontSize:titleFs+'px',lineHeight:1,letterSpacing:'.01em'}},'Cancionero'),
+        R('img',{src:escudo,alt:'',style:{height:escH+'px',width:'auto',margin:(-Math.round(escH*0.12))+'px 0',opacity:.55,filter:'saturate(.85)'}}),
+        R('div',null,
+          R('div',{style:{...font,fontWeight:700,fontSize:subFs+'px',lineHeight:1.25}},'Parroquia'),
+          R('div',{style:{...font,fontWeight:700,fontSize:subFs+'px',lineHeight:1.25}},'San Juan Bautista'),
+          R('div',{style:{...font,fontWeight:700,fontSize:urdaFs+'px',lineHeight:1,marginTop:'0.9em',letterSpacing:'.06em'}},'URDA'))
+      ));
   }
 
   renderIndex(sections){
@@ -2658,11 +2679,12 @@ class Component extends DCLogic {
     };
     const entryStyle={display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'0.6em',textDecoration:'none',color:negro,padding:'0.24em 0.05em',borderBottom:'1px dotted rgba(0,0,0,.18)',cursor:'pointer',lineHeight:1.2};
     const group=(sec,i)=>R('div',{key:i,style:{marginBottom:'1em'}},
-      R('div',{style:{fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:'0.8em',lineHeight:1.2,textTransform:'uppercase',letterSpacing:'.14em',color:rojo,marginBottom:'0.35em',borderBottom:'1px solid rgba(139,26,26,.4)',paddingBottom:'0.3em'}},sec.name),
+      R('div',{style:{fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:'0.86em',lineHeight:1.2,textTransform:'uppercase',letterSpacing:'.16em',color:rojo,marginBottom:'0.4em',borderBottom:'1px solid rgba(139,26,26,.4)',paddingBottom:'0.35em'}},sec.name),
       sec.songs.map((s,j)=>R('a',{key:j,onClick:(e)=>{e.preventDefault();this.goTo(s.id);},style:entryStyle},
         R('span',{style:{minWidth:0,overflowWrap:'anywhere'}},s.title),
         R('span',{style:{color:rojo,fontWeight:700,flexShrink:0,fontVariantNumeric:'tabular-nums'}},String(s.sectionPage||'')))));
-    const pageStyle={overflow:'hidden',background:bg,display:'flex',flexDirection:'column',padding:(L.padY+8)+'px '+L.padX+'px'};
+    const _papel=(window.__resources&&window.__resources.papelPng)||'assets/papel-w.jpg';
+    const pageStyle={overflow:'hidden',background:this.isDark()?bg:("#F4EFE6 url('"+_papel+"') center/cover"),display:'flex',flexDirection:'column',justifyContent:L.small?'flex-start':'center',padding:(L.padY+8)+'px '+L.padX+'px'};
     const rule=()=>R('span',{style:{flex:L.small?'0 1 1.2em':'0 1 3.2em',height:0,borderTop:'1px solid rgba(139,26,26,.55)',borderBottom:'1px solid rgba(139,26,26,.25)',paddingTop:'3px'}});
     const titleEl=()=>R('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:'0.45em',fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontWeight:700,fontSize:idxTitleFs+'px',lineHeight:1.15,color:rojo,margin:'0 0 0.45em',flex:'0 0 auto'}},rule(),R('span',null,'Índice'),rule());
     const availH=L.pageH-(L.padY+8)*2-Math.round(idxTitleFs*1.6);
@@ -2676,7 +2698,7 @@ class Component extends DCLogic {
         const f=Math.min(fsH,fsW);
         if(f>bestFs*1.04){bestFs=f;bestN=n;bestCols=cols;}
       }
-      const baseFs=Math.max(10,Math.min(30,Math.floor(bestFs)));
+      const baseFs=Math.max(10,Math.min(L.small?16:21,Math.floor(bestFs)));
       const attrs={key,'data-page':'1','data-indexpage':'1',style:pageStyle}; if(id) attrs.id=id;
       return R('section',attrs,
         titleEl(),
@@ -2697,40 +2719,38 @@ class Component extends DCLogic {
     return half;
   }
 
-  renderSection(name,subtitle,key){
-    const {negro,bg}=this.pal();
+  renderSection(name,subtitle,key,songs){
+    // Página de inicio de sección, en la línea de la portada y el índice: papel, escudo suave de
+    // fondo, título en granate con filetes y la LISTA de cantos de la sección (se pueden pulsar).
     const R=React.createElement;
     const L=this._L||this._computeLayout();
-    const words=name.split(' ');
-    const maxLen=Math.max(...words.map(w=>w.length));
-    // Tamaño del título: limitado por el ancho de la palabra más larga Y el alto real
-    // de la página. Playfair 900: ~0.62em/carácter; lineHeight renderizado: 1.25
-    // Banda inferior calculada según la ALTURA REAL del pie (Parroquia + escudo), para que el
-    // título NUNCA se solape con el pie (antes era un 20% fijo, insuficiente en pantalla grande).
-    const footFs=Math.round(Math.max(14,Math.min(22, L.pageW*0.028)));
-    const escW=Math.round(Math.max(44,Math.min(64, L.pageW*0.08)));
-    const footerH=Math.round(3*footFs*1.9 + 12 + escW);
-    const bottomBand=Math.round(L.pageH*0.05)+footerH+Math.round(L.pageH*0.03);
-    const sidePad=Math.round(L.pageW*0.07);
-    const byWidth=Math.min(200, Math.floor((L.pageW-sidePad*2)/(maxLen*0.62)));
-    const subFs=Math.round(Math.min(72, L.pageW*0.09));
-    const availH=L.pageH-bottomBand-Math.round(L.pageH*0.05);
-    const subH=subtitle?(subFs*1.15+subFs*0.6):0;
-    const byHeight=Math.floor((availH-subH)/(words.length*1.45));
-    // Sin suelo alto forzado: el título se REDUCE si no cabe, para no solaparse con el pie.
-    const fs=Math.max(14, Math.min(byWidth, byHeight));
-    return R('section',{key,'data-page':'1',style:{height:'100%',width:'100%',flexShrink:0,scrollSnapAlign:'start',overflow:'hidden',position:'relative',background:'#F5F0E8'}},
-      R('div',{style:{position:'absolute',inset:0,backgroundImage:"url('"+(window.__resources&&window.__resources.papelPng||'assets/papel-w.jpg')+"')",backgroundSize:'cover',backgroundPosition:'center',mixBlendMode:'multiply',zIndex:0}}),
-      R('div',{style:{position:'absolute',top:0,left:0,right:0,bottom:bottomBand+'px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',zIndex:1,padding:'0 '+sidePad+'px',textAlign:'center'}},
-        ...words.map((w,i)=>R('div',{key:i,style:{fontFamily:"'Playfair Display',serif",fontWeight:900,fontSize:fs+'px',color:'#000',lineHeight:1.4,letterSpacing:'-2px',textAlign:'center',whiteSpace:'nowrap',hyphens:'none'}},(w))),
-        subtitle?R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontWeight:700,fontSize:subFs+'px',color:'#000',lineHeight:1.1,textAlign:'center',marginTop:'0.55em',letterSpacing:'-1px'}},subtitle):null
+    const W=L.pageW, H=L.pageH, rojo='#8B1A1A', tinta='#2a2420';
+    const papel=(window.__resources&&window.__resources.papelPng)||'assets/papel-w.jpg';
+    const escudo=(window.__resources&&window.__resources.escudoPng)||'assets/escudo-w.png';
+    const list=songs||[];
+    const titleFs=Math.round(Math.max(30,Math.min(W*0.095, H*0.075, 80)));
+    const subFs=Math.round(titleFs*0.42);
+    const footFs=Math.round(Math.max(11,Math.min(15,W*0.018)));
+    // Lista: el tamaño se ajusta al nº de cantos y al alto disponible (tope elegante 24px).
+    const availList=H*0.55-(subtitle?subFs*1.6:0);
+    const listFs=Math.round(Math.max(13,Math.min(24, availList/Math.max(4,list.length)/2.05, W*0.045)));
+    const listW=Math.min(560, W*0.84);
+    const rule=(w)=>R('span',{style:{flex:'0 1 '+w,height:0,borderTop:'1px solid rgba(139,26,26,.55)',borderBottom:'1px solid rgba(139,26,26,.25)',paddingTop:'3px'}});
+    const orn=R('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:'10px',width:Math.min(320,W*0.6)+'px',margin:'0.9em auto 1.1em'}},
+      rule('100%'),R('span',{style:{color:rojo,fontSize:Math.round(titleFs*0.42)+'px',lineHeight:1}},'✠'),rule('100%'));
+    return R('section',{key,'data-page':'1',style:{height:'100%',width:'100%',flexShrink:0,scrollSnapAlign:'start',overflow:'hidden',position:'relative',background:'#F4EFE6'}},
+      R('div',{style:{position:'absolute',inset:0,backgroundImage:"url('"+papel+"')",backgroundSize:'cover',backgroundPosition:'center',zIndex:0}}),
+      R('img',{src:escudo,alt:'',style:{position:'absolute',left:'50%',top:'50%',transform:'translate(-50%,-50%)',height:Math.round(Math.min(H*0.8,W*1.1))+'px',width:'auto',opacity:.07,zIndex:0,pointerEvents:'none'}}),
+      R('div',{style:{position:'relative',zIndex:1,height:'100%',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:Math.round(H*0.06)+'px '+L.padX+'px '+Math.round(H*0.09)+'px',textAlign:'center'}},
+        R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontWeight:700,fontSize:titleFs+'px',lineHeight:1.1,color:rojo,maxWidth:'92%'}},name),
+        subtitle?R('div',{style:{fontFamily:"'EB Garamond',serif",fontStyle:'italic',fontSize:subFs+'px',color:'#6b5a4a',marginTop:'0.25em',letterSpacing:'.02em'}},subtitle):null,
+        orn,
+        list.length?R('div',{style:{width:listW+'px',fontFamily:"'EB Garamond',serif",fontSize:listFs+'px',color:tinta}},
+          list.map((s,i)=>R('a',{key:s.id,onClick:(e)=>{e.preventDefault();this.goTo(s.id);},style:{display:'flex',alignItems:'baseline',gap:'0.7em',padding:'0.32em 0.2em',borderBottom:'1px dotted rgba(0,0,0,.16)',textDecoration:'none',color:tinta,cursor:'pointer',textAlign:'left'}},
+            R('span',{style:{color:rojo,fontWeight:700,minWidth:'1.2em',textAlign:'right',fontVariantNumeric:'tabular-nums'}},String(i+1)),
+            R('span',{style:{flex:1,minWidth:0}},s.title)))):null
       ),
-      R('div',{style:{position:'absolute',bottom:Math.round(L.pageH*0.05)+'px',left:0,right:0,textAlign:'center',zIndex:1}},
-        R('div',{style:{fontFamily:"'EB Garamond',serif",fontStyle:'italic',fontSize:footFs+'px',color:'#1a1a1a',lineHeight:1.9}},'Parroquia'),
-        R('div',{style:{fontFamily:"'EB Garamond',serif",fontStyle:'italic',fontSize:footFs+'px',color:'#1a1a1a',lineHeight:1.9}},'San Juan Bautista'),
-        R('div',{style:{fontFamily:"'EB Garamond',serif",fontStyle:'italic',fontSize:footFs+'px',color:'#1a1a1a',lineHeight:1.9}},'Urda'),
-        R('img',{src:window.__resources&&window.__resources.escudoPng||'assets/escudo-w.png',alt:'',style:{width:escW+'px',marginTop:'10px'}})
-      )
+      R('div',{style:{position:'absolute',left:0,right:0,bottom:Math.round(H*0.035)+'px',zIndex:1,textAlign:'center',fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:footFs+'px',letterSpacing:'.18em',textTransform:'uppercase',color:'rgba(139,26,26,.75)'}},'Parroquia San Juan Bautista · Urda')
     );
   }
 
@@ -2771,8 +2791,8 @@ class Component extends DCLogic {
     };
     const bsz={background:'rgba(0,0,0,.06)',border:'1px solid rgba(0,0,0,.12)',color:'#555',borderRadius:'3px',padding:'1px 6px',cursor:'pointer',fontSize:'11px',lineHeight:1.4,fontFamily:"'EB Garamond',serif",fontStyle:'normal'};
     // paddingRight: deja libre la esquina donde flota el botón "Menú" (si no, tapaba la sección).
-    const topbar=R('div',{style:{display:'flex',justifyContent:followMode?'center':(printMode?'flex-end':'space-between'),alignItems:'center',fontSize:Math.max(10,Math.round(L.titleFs*0.3))+'px',fontStyle:'italic',textTransform:'uppercase',letterSpacing:'.4px',opacity:.9,color:gris,flex:'0 0 auto',paddingRight:(followMode||printMode)?0:Math.max(0,100-L.padX)+'px',minHeight:'22px'}},
-      (followMode||printMode)?null:R('a',{onClick:(e)=>{e.preventDefault();this.goTo((this._idxPageOf&&this._idxPageOf[song.section])||'indice');},style:{color:gris,textDecoration:'underline',cursor:'pointer'}},'\u00CDndice'),
+    const topbar=R('div',{style:{display:'flex',justifyContent:followMode?'center':(printMode?'flex-end':'space-between'),alignItems:'center',fontSize:Math.max(10,Math.round(L.titleFs*0.3))+'px',fontFamily:"'Playfair Display',serif",fontWeight:700,textTransform:'uppercase',letterSpacing:'.14em',color:rojo,opacity:.72,flex:'0 0 auto',paddingRight:(followMode||printMode)?0:Math.max(0,100-L.padX)+'px',minHeight:'22px'}},
+      (followMode||printMode)?null:R('a',{onClick:(e)=>{e.preventDefault();this.goTo((this._idxPageOf&&this._idxPageOf[song.section])||'indice');},style:{color:rojo,textDecoration:'none',cursor:'pointer'}},'\u2039 \u00CDndice'),
       R('span',{},song.section)
     );
     const ytUrl=song.youtube||this.youtubeLinks()[song.id]||'';
@@ -2781,7 +2801,7 @@ class Component extends DCLogic {
     const _tonoActivo=((this.state.songSettings[song.id]||{}).sem||0)!==0 || (this.state.personalCapos[song.id]||0)!==0;
     const tonoBtn=(L.small && !followMode && !printMode)?R('button',{onClick:()=>this.setState(s=>({showTonos:!s.showTonos})),title:'Mostrar u ocultar tono y transporte',style:{background:this.state.showTonos||_tonoActivo?rojo:'rgba(0,0,0,.06)',color:this.state.showTonos||_tonoActivo?'#fff':'#555',border:'1px solid rgba(0,0,0,.12)',borderRadius:'12px',padding:'2px 9px',fontSize:'12px',fontFamily:"'EB Garamond',serif",fontWeight:700,cursor:'pointer',lineHeight:1.3,flex:'0 0 auto'}},this.state.showTonos?'Tono ▴':'Tono ▾'):null;
     const titleRow=R('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:L.small?'8px':'10px',marginTop:printMode?'16px':(L.small?'2px':'8px'),marginBottom:printMode?'32px':(L.small?'6px':'12px'),flexWrap:'wrap',flex:'0 0 auto'}},
-      R('div',{style:{fontFamily:"'Amaranth',sans-serif",fontStyle:'italic',fontWeight:700,fontSize:L.titleFs+'px',color:rojo,textAlign:'center',lineHeight:1.05}},song.title),
+      R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontWeight:700,fontSize:L.titleFs+'px',color:rojo,textAlign:'center',lineHeight:1.1}},song.title),
       (followMode||printMode)?null:this.ytIcon(song,ytUrl),
       tonoBtn
     );
@@ -3031,7 +3051,7 @@ class Component extends DCLogic {
       const page=idx.closest('section')||w;
       // Ajuste MEDIDO: la letra más grande con la que todo el índice cabe en la página.
       const fits=(f)=>{ idx.style.fontSize=f+'px'; return page.scrollHeight<=page.clientHeight+1 && idx.scrollWidth<=idx.clientWidth+1; };
-      let lo=9, hi=30;
+      let lo=9, hi=(this._L&&this._L.small)?16:21; // tope: los títulos de canto no compiten con el título y las secciones
       if(!fits(lo)){ idx.style.fontSize=lo+'px'; return; }
       while(hi-lo>0.25){ const mid=(lo+hi)/2; if(fits(mid)) lo=mid; else hi=mid; }
       idx.style.fontSize=(Math.floor(lo*4)/4)+'px';
@@ -3304,7 +3324,7 @@ class Component extends DCLogic {
     const vh=(sc&&sc.clientHeight)?sc.clientHeight:(window.innerHeight||1123);
     // En pantallas anchas usamos más ancho para poder repartir el canto en 3+ columnas
     // (y que quepa entero sin scroll), con un tope para no perder legibilidad.
-    const pageW=Math.min(vw,1280);
+    const pageW=vw<=1600?vw:1400; // tablets (hasta iPad Pro 13") usan TODO el ancho, sin franjas laterales
     const pageH=Math.max(320,vh);
     // MÓVIL (vertical u horizontal): todo el espacio posible para la letra — márgenes finos,
     // cabecera y pie compactos y los controles de tono plegados tras el botón "Tono".
@@ -3720,7 +3740,7 @@ class Component extends DCLogic {
       this.sectionDefs().forEach((def,i)=>{
         const secSongs=bySectionP[def.name]||[];
         if(!secSongs.length) return;
-        pages.push({el:this.renderSection(def.name,def.subtitle,'psec'+i)});
+        pages.push({el:this.renderSection(def.name,def.subtitle,'psec'+i,secSongs)});
         secSongs.forEach((s,si)=>{
           const st=this.state.songSettings[s.id]||{}; this._rSem=st.sem!==undefined?st.sem:0; this._rAcc=st.acc||'sharp';
           pages.push({el:this.renderSong({...s,sectionPage:si+1}, false, true)});
@@ -3745,7 +3765,7 @@ class Component extends DCLogic {
       defsp.forEach((def,i)=>{
         const secSongs=bySectionP[def.name]||[];
         if(!secSongs.length) return; // secciones sin canciones (p.ej. Misas) no muestran portada
-        pages.push({el:this.renderSection(def.name,def.subtitle,'sec'+i)});
+        pages.push({el:this.renderSection(def.name,def.subtitle,'sec'+i,secSongs)});
         secSongs.forEach((s,si)=>{ const st=this.state.songSettings[s.id]||{}; this._rSem=st.sem!==undefined?st.sem:0; this._rAcc=st.acc||'sharp'; pages.push({el:this.renderSong({...s,sectionPage:si+1})}); this._rSem=undefined; this._rAcc=undefined; });
       });
     }
