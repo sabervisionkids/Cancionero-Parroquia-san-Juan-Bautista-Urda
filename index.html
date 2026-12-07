@@ -23,7 +23,7 @@
   // Versión de esta página (debe coincidir con CACHE de service-worker.js). En iPad/iPhone la app
   // instalada se queda abierta en segundo plano y al volver NO recarga: al volver a primer plano
   // (y al abrir) se comprueba si hay versión nueva publicada y, si la hay, se recarga sola.
-  window.APP_VERSION = 'cantoral-v62';
+  window.APP_VERSION = 'cantoral-v63';
   (function(){
     var busy=false, last=0;
     function check(){
@@ -3244,10 +3244,15 @@ class Component extends DCLogic {
       let out=[]; const pick=(from,k,acc,strict)=>{ if(k===0){ out.push(acc); return; } for(let e=from;e<=N-k;e++){ if(strict&&!canCut(e)) continue; pick(e+1,k-1,acc.concat([e]),strict); } };
       pick(1,n-1,[],true);
       if(!out.length) pick(1,n-1,[],false);
-      for(const cs of out){
-        const b=[0,...cs,N]; const hs=[]; for(let k=1;k<b.length;k++) hs.push(pre[b[k]]-pre[b[k-1]]);
-        const mx=Math.max(...hs);
-        if(!bestKey||mx<bestKey[0]-1e-6||(Math.abs(mx-bestKey[0])<1e-6&&hs[0]>-bestKey[1])){ bestKey=[mx,-hs[0]]; best=b; }
+      // 1) la menor altura máxima posible; 2) entre los repartos con esa altura, se llenan primero
+      // las columnas de la izquierda (la 1ª lo más llena posible, luego la 2ª…): el hueco queda al final.
+      const cand=out.map(cs=>{ const b=[0,...cs,N]; const hs=[]; for(let k=1;k<b.length;k++) hs.push(pre[b[k]]-pre[b[k-1]]); return {b,hs,mx:Math.max(...hs)}; });
+      const M=Math.min(...cand.map(c=>c.mx));
+      for(const c of cand){
+        if(c.mx>M+1e-6) continue;
+        let better=!bestKey;
+        if(!better){ for(let k=0;k<c.hs.length;k++){ if(c.hs[k]>bestKey[k]+1e-6){better=true;break;} if(c.hs[k]<bestKey[k]-1e-6) break; } }
+        if(better){ bestKey=c.hs; best=c.b; }
       }
       if(best){ const g=[]; for(let k=1;k<best.length;k++) g.push(blocks.slice(best[k-1],best[k])); return g; }
     }
@@ -3311,7 +3316,17 @@ class Component extends DCLogic {
     // Tablet/PC: se usa menos columnas solo si la letra no pierde mucho (>=80% del mejor; >=92% si es
     // un canto largo de letra pequeña) o ya es
     // grande (>=26px). Así un canto no queda en una columna estrecha con media página vacía.
-    if(L.pageW>=700){ const r=0.85; for(let n=1;n<=cap;n++){ if(fsArr[n]>=bestFs*r || fsArr[n]>=26) return n; } return bestN; }
+    if(L.pageW>=700){
+      // Las columnas se llenan de izquierda a derecha: ninguna columna puede ser más alta que la
+      // anterior (el hueco, si lo hay, queda al final). Se descartan los repartos que no lo cumplen
+      // salvo que la letra perdiera demasiado (<78% del mejor o <16px).
+      const okOrder=(n)=>{ const hs=this.splitColumns(blocks,n).map(g=>this.blockEms(g)); const tol=Math.max(...hs)*0.06; for(let k=1;k<hs.length;k++) if(hs[k]>hs[k-1]+tol) return false; return true; };
+      let ordFs=-1; for(let n=1;n<=cap;n++) if(okOrder(n)) ordFs=Math.max(ordFs,fsArr[n]);
+      const useOrd=ordFs>=bestFs*0.78 && ordFs>=16, ref=useOrd?ordFs:bestFs;
+      const r=ref<18?0.95:0.85; // canto largo de letra pequeña: no se sacrifica tamaño
+      for(let n=1;n<=cap;n++){ if(useOrd&&!okOrder(n)) continue; if(fsArr[n]>=ref*r || fsArr[n]>=26) return n; }
+      return bestN;
+    }
     // Ninguno alcanza el "target": se PREFIERE menos columnas — el MENOR nº cuyo tamaño esté
     // dentro del 90% del mejor (no se añade una columna por una mejora mínima, p.ej. Jesús amigo).
     for(let n=1;n<=cap;n++){ if(fsArr[n]>=bestFs*0.90) return n; }
