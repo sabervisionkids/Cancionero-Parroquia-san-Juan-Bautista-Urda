@@ -2621,37 +2621,58 @@ class Component extends DCLogic {
   renderIndex(sections){
     const R=React.createElement,{rojo,negro,bg}=this.pal();
     const L=this._L||this._computeLayout();
-    const idxTitleFs=Math.round(Math.max(24,Math.min(44,L.pageW*0.048)));
-    const gap=28;
-    // N\u00BA de columnas FIJO por ancho (nunca crea columnas de m\u00E1s \u2192 no se va de lado).
-    let nCols=Math.max(1,Math.floor((L.availW+gap)/(150+gap)));
-    nCols=Math.min(nCols,3);
-    const entryStyle={display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'10px',textDecoration:'none',color:negro,padding:'0.26em 0.1em',borderBottom:'1px dotted rgba(0,0,0,.16)',cursor:'pointer',fontSize:'1em'};
-    const makeGroups=(secs)=>secs.map((sec,i)=>R('div',{key:i,style:{marginBottom:'1.1em',breakInside:'avoid'}},
-      R('div',{style:{fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:'1.35em',letterSpacing:'.3px',color:rojo,marginBottom:'0.3em',borderBottom:'2px solid rgba(139,26,26,.45)',paddingBottom:'0.12em'}},sec.name),
+    const idxTitleFs=Math.round(Math.max(26,Math.min(48,L.pageW*0.05)));
+    const gap=Math.round(Math.max(18,Math.min(44,L.availW*0.045)));
+    const U=(sec)=>2.7+sec.songs.length*1.75;          // altura aprox. de un grupo, en em
+    // Reparto de grupos (secciones COMPLETAS, en orden) en n columnas minimizando la más alta.
+    const split=(secs,n)=>{
+      if(n<=1||secs.length<=1) return [secs];
+      let best=null,bestMax=Infinity;
+      for(let i=1;i<=secs.length-(n-1);i++){
+        const rest=split(secs.slice(i),n-1); const cols=[secs.slice(0,i),...rest];
+        const mx=Math.max(...cols.map(c=>c.reduce((a,x)=>a+U(x),0)));
+        if(mx<bestMax){bestMax=mx;best=cols;}
+      }
+      return best;
+    };
+    const entryStyle={display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'0.6em',textDecoration:'none',color:negro,padding:'0.24em 0.05em',borderBottom:'1px dotted rgba(0,0,0,.18)',cursor:'pointer',lineHeight:1.2};
+    const group=(sec,i)=>R('div',{key:i,style:{marginBottom:'1em'}},
+      R('div',{style:{fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:'1.3em',lineHeight:1.15,color:rojo,marginBottom:'0.3em',borderBottom:'2px solid rgba(139,26,26,.45)',paddingBottom:'0.15em'}},sec.name),
       sec.songs.map((s,j)=>R('a',{key:j,onClick:(e)=>{e.preventDefault();this.goTo(s.id);},style:entryStyle},
-        R('span',{style:{minWidth:0,lineHeight:1.22,overflowWrap:'anywhere'}},s.title),
-        R('span',{style:{color:rojo,fontWeight:700,flexShrink:0}},String(s.sectionPage||''))))
-    ));
-    const pageStyle={overflowY:'auto',overflowX:'hidden',background:bg,display:'flex',flexDirection:'column',padding:(L.padY+8)+'px '+L.padX+'px'};
-    const titleEl=()=>R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontSize:idxTitleFs+'px',color:negro,textAlign:'center',marginBottom:'0.3em',flex:'0 0 auto'}},'\u00CDndice');
+        R('span',{style:{minWidth:0,overflowWrap:'anywhere'}},s.title),
+        R('span',{style:{color:rojo,fontWeight:700,flexShrink:0,fontVariantNumeric:'tabular-nums'}},String(s.sectionPage||'')))));
+    const pageStyle={overflow:'hidden',background:bg,display:'flex',flexDirection:'column',padding:(L.padY+8)+'px '+L.padX+'px'};
+    const titleEl=()=>R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontSize:idxTitleFs+'px',lineHeight:1.2,color:negro,textAlign:'center',marginBottom:'0.35em',flex:'0 0 auto'}},'Índice');
+    const availH=L.pageH-(L.padY+8)*2-Math.round(idxTitleFs*1.6);
     const makePage=(secs,key,id)=>{
-      let units=0; secs.forEach(s=>{ units+=2.4+s.songs.length*1.5; });
-      const availIdx=L.pageH-(L.padY+8)*2-Math.round(idxTitleFs*1.6);
-      const baseFs=Math.max(11,Math.min(21,Math.floor(availIdx/(Math.max(1,units/nCols)*1.25))));
+      // Nº de columnas: el que permite la letra más grande (por alto y por ancho de los títulos).
+      let bestN=1,bestFs=0,bestCols=[secs];
+      for(let n=1;n<=Math.min(3,secs.length);n++){
+        const cols=split(secs,n); const mx=Math.max(...cols.map(c=>c.reduce((a,x)=>a+U(x),0)));
+        const colW=(L.availW-gap*(n-1))/n;
+        const fsH=availH/mx, fsW=colW/14;              // ~14em de ancho: títulos en una o dos líneas
+        const f=Math.min(fsH,fsW);
+        if(f>bestFs*1.04){bestFs=f;bestN=n;bestCols=cols;}
+      }
+      const baseFs=Math.max(10,Math.min(30,Math.floor(bestFs)));
       const attrs={key,'data-page':'1','data-indexpage':'1',style:pageStyle}; if(id) attrs.id=id;
       return R('section',attrs,
         titleEl(),
-        R('div',{'data-indexcols':'1',style:{flex:'0 0 auto',columnCount:nCols,columnGap:gap+'px',columnFill:'balance',fontSize:baseFs+'px'}},makeGroups(secs))
+        R('div',{'data-indexcols':'1',style:{flex:'0 0 auto',display:'flex',alignItems:'flex-start',gap:gap+'px',fontSize:baseFs+'px'}},
+          bestCols.map((col,ci)=>R('div',{key:ci,style:{flex:'1 1 0',minWidth:0}},col.map((sec,i)=>group(sec,ci+'-'+i)))))
       );
     };
-    // Dos p\u00E1ginas de \u00EDndice EQUILIBRADAS por cantidad de contenido (unidades ~ 2.4 + n\u00BA cantos*1.5),
-    // para que ninguna se desborde (scroll) ni quede medio vac\u00EDa.
-    const uarr=sections.map(s=>2.4+s.songs.length*1.5);
+    const half=this._indexHalf(sections);
+    return [ makePage(sections.slice(0,half),'indice-1','indice'), makePage(sections.slice(half),'indice-2','indice-2') ];
+  }
+  // Punto de corte entre las dos páginas de índice (equilibradas por contenido).
+  _indexHalf(sections){
+    const uarr=sections.map(s=>2.7+s.songs.length*1.75);
     const utot=uarr.reduce((a,b)=>a+b,0);
     let acc=0, half=1, bestDiff=Infinity;
     for(let i=1;i<sections.length;i++){ acc+=uarr[i-1]; const d=Math.abs(acc-(utot-acc)); if(d<bestDiff){bestDiff=d;half=i;} }
-    return [ makePage(sections.slice(0,half),'indice-1','indice'), makePage(sections.slice(half),'indice-2') ];
+    this._idxPageOf={}; sections.forEach((sec,i)=>{ this._idxPageOf[sec.name]=i<half?'indice':'indice-2'; });
+    return half;
   }
 
   renderSection(name,subtitle,key){
@@ -2729,7 +2750,7 @@ class Component extends DCLogic {
     const bsz={background:'rgba(0,0,0,.06)',border:'1px solid rgba(0,0,0,.12)',color:'#555',borderRadius:'3px',padding:'1px 6px',cursor:'pointer',fontSize:'11px',lineHeight:1.4,fontFamily:"'EB Garamond',serif",fontStyle:'normal'};
     // paddingRight: deja libre la esquina donde flota el botón "Menú" (si no, tapaba la sección).
     const topbar=R('div',{style:{display:'flex',justifyContent:followMode?'center':(printMode?'flex-end':'space-between'),alignItems:'center',fontSize:Math.max(10,Math.round(L.titleFs*0.3))+'px',fontStyle:'italic',textTransform:'uppercase',letterSpacing:'.4px',opacity:.9,color:gris,flex:'0 0 auto',paddingRight:(followMode||printMode)?0:Math.max(0,100-L.padX)+'px',minHeight:'22px'}},
-      (followMode||printMode)?null:R('a',{onClick:(e)=>{e.preventDefault();this.goTo('indice');},style:{color:gris,textDecoration:'underline',cursor:'pointer'}},'\u00CDndice'),
+      (followMode||printMode)?null:R('a',{onClick:(e)=>{e.preventDefault();this.goTo((this._idxPageOf&&this._idxPageOf[song.section])||'indice');},style:{color:gris,textDecoration:'underline',cursor:'pointer'}},'\u00CDndice'),
       R('span',{},song.section)
     );
     const ytUrl=song.youtube||this.youtubeLinks()[song.id]||'';
@@ -2877,8 +2898,19 @@ class Component extends DCLogic {
   goTo(id){
     const c=document.querySelector('[data-scroll]');
     if(!c) return;
-    const top=this._scrollTop&&this._scrollTop[id];
-    if(top!=null) c.scrollTo({top,behavior:'smooth'});
+    // Posición REAL de la página (una sola lectura) y salto directo: el desplazamiento suave
+    // largo era interrumpido por el enganche de página en tablet y acababa en otro canto.
+    const el=document.getElementById(id);
+    let top=(el&&el.parentElement===c)?el.offsetTop:(this._scrollTop&&this._scrollTop[id]);
+    if(top==null) return;
+    this._jumpTo(c,top);
+  }
+  // Salto programático a una página: sin animación y sin que el enganche por JS lo corrija a medias.
+  _jumpTo(c,top){
+    this._navUntil=Date.now()+400; clearTimeout(this._snapT);
+    try{ c.scrollTo({top,behavior:'auto'}); }catch(_){ c.scrollTop=top; }
+    if(Math.abs(c.scrollTop-top)>1) c.scrollTop=top;
+    this._pedalIdx=null; this._pedalT=0;
   }
 
   // Envuelve cada página: contenedor al tamaño escalado real (var --page-w/-h),
@@ -2957,6 +2989,9 @@ class Component extends DCLogic {
   }
   _correctPage(w){
     if(!w) return;
+    const _fk=(this._fitGen||0)+'|'+(this._L?this._L.pageW+'x'+this._L.pageH:'');
+    if(w._fitKey===_fk) return;
+    w._fitKey=_fk;
     // Acordes de ECO: reubicar cada acorde absoluto EXACTAMENTE sobre su sílaba, midiendo la
     // posición real de la sílaba tras el layout (la estimación por canvas no es fiable con
     // esta fuente). Así la G del eco cae justo sobre "ñor", no sobre "el".
@@ -2972,13 +3007,12 @@ class Component extends DCLogic {
     const idx=w.querySelector('[data-indexcols]');
     if(idx){
       const page=idx.closest('section')||w;
-      let guard=0;
-      while(page.scrollHeight>page.clientHeight+2 && guard<12){
-        const cur=parseFloat(idx.style.fontSize)||parseFloat(getComputedStyle(idx).fontSize)||16;
-        const nf=Math.floor(cur*0.94);
-        if(nf<10||nf>=cur) break; // suelo legible; si no cabe ni así, se permite scroll vertical
-        idx.style.fontSize=nf+'px'; guard++;
-      }
+      // Ajuste MEDIDO: la letra más grande con la que todo el índice cabe en la página.
+      const fits=(f)=>{ idx.style.fontSize=f+'px'; return page.scrollHeight<=page.clientHeight+1 && idx.scrollWidth<=idx.clientWidth+1; };
+      let lo=9, hi=30;
+      if(!fits(lo)){ idx.style.fontSize=lo+'px'; return; }
+      while(hi-lo>0.25){ const mid=(lo+hi)/2; if(fits(mid)) lo=mid; else hi=mid; }
+      idx.style.fontSize=(Math.floor(lo*4)/4)+'px';
       return;
     }
     const cols=w.querySelector('[data-cols]'); if(!cols) return;
@@ -3053,6 +3087,7 @@ class Component extends DCLogic {
   _snapToNearest(){
     if(this.state.printMode) return;
     const c=document.querySelector('[data-scroll]'); if(!c||this._snapping) return;
+    if(this._navUntil && Date.now()<this._navUntil) return;
     const pages=Array.prototype.slice.call(c.querySelectorAll(':scope > [data-page]'));
     if(pages.length<2) return;
     const y=c.scrollTop, h=c.clientHeight;
@@ -3502,7 +3537,7 @@ class Component extends DCLogic {
     if(this._pedalT && now-this._pedalT<900 && this._pedalIdx!=null) cur=this._pedalIdx;
     const next=Math.max(0,Math.min(pages.length-1,cur+dir));
     this._pedalIdx=next; this._pedalT=now;
-    if(next!==cur || Math.abs(pages[next].offsetTop-y)>2) c.scrollTo({top:pages[next].offsetTop,behavior:'smooth'});
+    if(next!==cur || Math.abs(pages[next].offsetTop-y)>2){ const t=pages[next].offsetTop; this._jumpTo(c,t); this._pedalIdx=next; this._pedalT=now; }
   }
   _onPedalKey(e){
     const t=e.target, tag=(t&&t.tagName||'').toLowerCase();
@@ -3550,7 +3585,7 @@ class Component extends DCLogic {
     this.applyPageScale(); // síncrono al montar: evita el parpadeo inicial (páginas al fallback 794px)
     this.scheduleFit();
     this._observePages();
-    if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>this.scheduleFit());
+    if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ this._fitGen=(this._fitGen||0)+1; this.scheduleFit(); });
     this._applyDark();
     this.requestWakeLock();
     this._mq=window.matchMedia('(prefers-color-scheme: dark)');
@@ -3568,7 +3603,7 @@ class Component extends DCLogic {
     this._visHandler=()=>{if(document.visibilityState==='visible'&&this.state.wakeLockOn) this.requestWakeLock();};
     document.addEventListener('visibilitychange',this._visHandler);
   }
-  componentDidUpdate(){ this.scheduleFit(); this._applyDark(); this._observePages(); }
+  componentDidUpdate(){ this._fitGen=(this._fitGen||0)+1; this.scheduleFit(); this._applyDark(); this._observePages(); }
   componentWillUnmount(){ if(this._pedalHandler) window.removeEventListener('keydown',this._pedalHandler); window.removeEventListener('resize',this._onResize); try{ if(window.visualViewport) window.visualViewport.removeEventListener('resize',this._onResize); }catch(_){} try{ const _sc=document.querySelector('[data-scroll]'); if(_sc&&this._onScroll) _sc.removeEventListener('scroll',this._onScroll); }catch(_){} clearTimeout(this._fitTimer); clearTimeout(this._rzT); clearTimeout(this._scrollT); try{ if(this._io) this._io.disconnect(); }catch(_){} if(this._mDiv) this._mDiv.remove(); if(this._mq&&this._mqHandler) this._mq.removeEventListener('change',this._mqHandler); if(this._visHandler) document.removeEventListener('visibilitychange',this._visHandler); if(this._wakeLock) this._wakeLock.release(); if(this._ytMsgHandler) window.removeEventListener('message',this._ytMsgHandler); }
 
   // Modo "seguir": único control disponible = agrandar/reducir la letra. Botones flotantes
