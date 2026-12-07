@@ -23,7 +23,7 @@
   // Versión de esta página (debe coincidir con CACHE de service-worker.js). En iPad/iPhone la app
   // instalada se queda abierta en segundo plano y al volver NO recarga: al volver a primer plano
   // (y al abrir) se comprueba si hay versión nueva publicada y, si la hay, se recarga sola.
-  window.APP_VERSION = 'cantoral-v61';
+  window.APP_VERSION = 'cantoral-v62';
   (function(){
     var busy=false, last=0;
     function check(){
@@ -2719,38 +2719,43 @@ class Component extends DCLogic {
     return half;
   }
 
-  renderSection(name,subtitle,key,songs){
-    // Página de inicio de sección, en la línea de la portada y el índice: papel, escudo suave de
-    // fondo, título en granate con filetes y la LISTA de cantos de la sección (se pueden pulsar).
+  renderSection(name,subtitle,key){
+    // Portada de sección (formato clásico del cantoral): título grande en negro, una palabra por
+    // línea, subtítulo en cursiva y al pie «Parroquia / San Juan Bautista / Urda» con el escudo.
+    // Proporciones medidas para que el título no aplaste el pie y todo respire.
     const R=React.createElement;
     const L=this._L||this._computeLayout();
-    const W=L.pageW, H=L.pageH, rojo='#8B1A1A', tinta='#2a2420';
+    const W=L.pageW, H=L.pageH;
     const papel=(window.__resources&&window.__resources.papelPng)||'assets/papel-w.jpg';
     const escudo=(window.__resources&&window.__resources.escudoPng)||'assets/escudo-w.png';
-    const list=songs||[];
-    const titleFs=Math.round(Math.max(30,Math.min(W*0.095, H*0.075, 80)));
-    const subFs=Math.round(titleFs*0.42);
-    const footFs=Math.round(Math.max(11,Math.min(15,W*0.018)));
-    // Lista: el tamaño se ajusta al nº de cantos y al alto disponible (tope elegante 24px).
-    const availList=H*0.55-(subtitle?subFs*1.6:0);
-    const listFs=Math.round(Math.max(13,Math.min(24, availList/Math.max(4,list.length)/2.05, W*0.045)));
-    const listW=Math.min(560, W*0.84);
-    const rule=(w)=>R('span',{style:{flex:'0 1 '+w,height:0,borderTop:'1px solid rgba(139,26,26,.55)',borderBottom:'1px solid rgba(139,26,26,.25)',paddingTop:'3px'}});
-    const orn=R('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:'10px',width:Math.min(320,W*0.6)+'px',margin:'0.9em auto 1.1em'}},
-      rule('100%'),R('span',{style:{color:rojo,fontSize:Math.round(titleFs*0.42)+'px',lineHeight:1}},'✠'),rule('100%'));
+    const words=name.split(' ');
+    const maxLen=Math.max(...words.map(w=>w.length));
+    const footFs=Math.round(Math.max(15,Math.min(24, W*0.03, H*0.026)));
+    const escW=Math.round(Math.max(54,Math.min(96, W*0.11, H*0.1)));
+    const footerH=Math.round(3*footFs*1.55 + 14 + escW*454/320*0.75);
+    const bottomGap=Math.round(H*0.045);
+    const sidePad=Math.round(W*0.08);
+    const subFs0=Math.round(Math.min(56, W*0.07));
+    const availH=H-bottomGap-footerH-Math.round(H*0.12);
+    const subH=subtitle?subFs0*1.9:0;
+    const byWidth=Math.floor((W-sidePad*2)/(maxLen*0.62));
+    const byHeight=Math.floor((availH-subH)/(words.length*1.12));
+    const fs=Math.max(20, Math.min(byWidth, byHeight, Math.round(H*0.14), 150));
+    const subFs=Math.min(subFs0, Math.round(fs*0.5));
+    const rule=R('div',{style:{width:Math.round(Math.min(200,W*0.3))+'px',height:0,margin:Math.round(fs*0.35)+'px auto 0',borderTop:'1px solid rgba(139,26,26,.55)',borderBottom:'1px solid rgba(139,26,26,.25)',paddingTop:'3px'}});
     return R('section',{key,'data-page':'1',style:{height:'100%',width:'100%',flexShrink:0,scrollSnapAlign:'start',overflow:'hidden',position:'relative',background:'#F4EFE6'}},
       R('div',{style:{position:'absolute',inset:0,backgroundImage:"url('"+papel+"')",backgroundSize:'cover',backgroundPosition:'center',zIndex:0}}),
-      R('img',{src:escudo,alt:'',style:{position:'absolute',left:'50%',top:'50%',transform:'translate(-50%,-50%)',height:Math.round(Math.min(H*0.8,W*1.1))+'px',width:'auto',opacity:.07,zIndex:0,pointerEvents:'none'}}),
-      R('div',{style:{position:'relative',zIndex:1,height:'100%',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:Math.round(H*0.06)+'px '+L.padX+'px '+Math.round(H*0.09)+'px',textAlign:'center'}},
-        R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontWeight:700,fontSize:titleFs+'px',lineHeight:1.1,color:rojo,maxWidth:'92%'}},name),
-        subtitle?R('div',{style:{fontFamily:"'EB Garamond',serif",fontStyle:'italic',fontSize:subFs+'px',color:'#6b5a4a',marginTop:'0.25em',letterSpacing:'.02em'}},subtitle):null,
-        orn,
-        list.length?R('div',{style:{width:listW+'px',fontFamily:"'EB Garamond',serif",fontSize:listFs+'px',color:tinta}},
-          list.map((s,i)=>R('a',{key:s.id,onClick:(e)=>{e.preventDefault();this.goTo(s.id);},style:{display:'flex',alignItems:'baseline',gap:'0.7em',padding:'0.32em 0.2em',borderBottom:'1px dotted rgba(0,0,0,.16)',textDecoration:'none',color:tinta,cursor:'pointer',textAlign:'left'}},
-            R('span',{style:{color:rojo,fontWeight:700,minWidth:'1.2em',textAlign:'right',fontVariantNumeric:'tabular-nums'}},String(i+1)),
-            R('span',{style:{flex:1,minWidth:0}},s.title)))):null
+      R('div',{style:{position:'absolute',top:0,left:0,right:0,bottom:(bottomGap+footerH)+'px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',zIndex:1,padding:'0 '+sidePad+'px',textAlign:'center'}},
+        ...words.map((w,i)=>R('div',{key:i,style:{fontFamily:"'Playfair Display',serif",fontWeight:900,fontSize:fs+'px',color:'#1a1a1a',lineHeight:1.12,letterSpacing:'-0.01em',whiteSpace:'nowrap'}},w)),
+        subtitle?R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontWeight:700,fontSize:subFs+'px',color:'#8B1A1A',lineHeight:1.1,marginTop:'0.45em'}},subtitle):null,
+        rule
       ),
-      R('div',{style:{position:'absolute',left:0,right:0,bottom:Math.round(H*0.035)+'px',zIndex:1,textAlign:'center',fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:footFs+'px',letterSpacing:'.18em',textTransform:'uppercase',color:'rgba(139,26,26,.75)'}},'Parroquia San Juan Bautista · Urda')
+      R('div',{style:{position:'absolute',bottom:bottomGap+'px',left:0,right:0,textAlign:'center',zIndex:1,fontFamily:"'EB Garamond',serif",fontStyle:'italic',fontSize:footFs+'px',color:'#2a2420',lineHeight:1.55}},
+        R('div',null,'Parroquia'),
+        R('div',null,'San Juan Bautista'),
+        R('div',null,'Urda'),
+        R('img',{src:escudo,alt:'',style:{width:escW+'px',display:'block',margin:Math.round(14-escW*0.18)+'px auto '+(-Math.round(escW*0.18))+'px'}})
+      )
     );
   }
 
@@ -2905,10 +2910,15 @@ class Component extends DCLogic {
     // Una sola columna en pantalla ancha: el bloque se CENTRA (no queda pegado a la izquierda
     // con media pantalla vacía). En móvil ocupa todo el ancho.
     const _center=(_nCols<=1 && !_smallScreen && !printMode);
+    // Varias columnas en pantalla ancha: cada columna mide lo que su texto (hasta su ancho máximo)
+    // y el espacio sobrante se reparte POR IGUAL entre columnas y márgenes (antes quedaba todo a la
+    // derecha de cada columna y el canto parecía desperdigado).
+    const _spread=(_nCols>1 && !L.small && !printMode);
+    const _colMax=Math.floor((L.availW-(_nCols-1)*L.gap)/Math.max(1,_nCols));
     const colEl=_nCols<=1
       ? R('div',{style:{flex:_center?'0 1 auto':'1 1 0',minWidth:0,overflow:'visible'}},_blocks.map((b,i)=>this.renderBlock(b,'b'+i,hideChords)))
-      : R(React.Fragment,null,_groups.map((g,ci)=>R('div',{key:'col'+ci,style:{flex:'1 1 0',minWidth:0,overflow:'visible'}},g.map((b,i)=>this.renderBlock(b,'c'+ci+'b'+i,hideChords)))));
-    const cols=R('div',{'data-cols':'1','data-wrapok':this._allowWrap?'1':'0',style:{width:'100%',flex:'0 0 auto',minHeight:0,display:'flex',flexDirection:'row',justifyContent:_center?'center':'space-between',gap:L.gap+'px',position:'relative',zIndex:1,overflow:'visible',fontSize:(fittedFs||24)+'px'}},colEl);
+      : R(React.Fragment,null,_groups.map((g,ci)=>R('div',{key:'col'+ci,style:_spread?{flex:'0 1 auto',maxWidth:_colMax+'px',minWidth:0,overflow:'visible'}:{flex:'1 1 0',minWidth:0,overflow:'visible'}},g.map((b,i)=>this.renderBlock(b,'c'+ci+'b'+i,hideChords)))));
+    const cols=R('div',{'data-cols':'1','data-wrapok':this._allowWrap?'1':'0',style:{width:'100%',flex:'0 0 auto',minHeight:0,marginTop:(!L.small&&!printMode)?'auto':0,marginBottom:(!L.small&&!printMode)?'auto':0,display:'flex',flexDirection:'row',justifyContent:_center?'center':(_spread?'space-evenly':'space-between'),gap:L.gap+'px',position:'relative',zIndex:1,overflow:'visible',fontSize:(fittedFs||24)+'px'}},colEl);
 
     const bodyWrap=R('div',{'data-bodywrap':'1',onScroll:(e)=>this._scrollHint(e.currentTarget),style:{flex:'1 1 auto',minHeight:0,display:'flex',flexDirection:'column',alignItems:'stretch',overflowY:'auto',overflowX:_zoom?'auto':'hidden'}},
       (followMode||printMode||(L.small&&!this.state.showTonos))?null:capoRow, _diagrams?this.renderChordDiagrams(_diagrams):null, cols
@@ -3229,8 +3239,11 @@ class Component extends DCLogic {
       const N=blocks.length, pre=[0]; h.forEach(x=>pre.push(pre[pre.length-1]+x));
       let best=null, bestKey=null;
       // enumerar los n-1 cortes posibles entre estrofas
-      const out=[]; const pick=(from,k,acc)=>{ if(k===0){ out.push(acc); return; } for(let e=from;e<=N-k;e++) pick(e+1,k-1,acc.concat([e])); };
-      pick(1,n-1,[]);
+      // Una indicación («Estribillo», «Se repite…») nunca abre columna: va con la estrofa anterior.
+      const canCut=(e)=>!blocks[e].ref;
+      let out=[]; const pick=(from,k,acc,strict)=>{ if(k===0){ out.push(acc); return; } for(let e=from;e<=N-k;e++){ if(strict&&!canCut(e)) continue; pick(e+1,k-1,acc.concat([e]),strict); } };
+      pick(1,n-1,[],true);
+      if(!out.length) pick(1,n-1,[],false);
       for(const cs of out){
         const b=[0,...cs,N]; const hs=[]; for(let k=1;k<b.length;k++) hs.push(pre[b[k]]-pre[b[k-1]]);
         const mx=Math.max(...hs);
@@ -3298,7 +3311,7 @@ class Component extends DCLogic {
     // Tablet/PC: se usa menos columnas solo si la letra no pierde mucho (>=80% del mejor; >=92% si es
     // un canto largo de letra pequeña) o ya es
     // grande (>=26px). Así un canto no queda en una columna estrecha con media página vacía.
-    if(L.pageW>=700){ const r=bestFs<22?0.92:0.80; for(let n=1;n<=cap;n++){ if(fsArr[n]>=bestFs*r || fsArr[n]>=26) return n; } return bestN; }
+    if(L.pageW>=700){ const r=0.85; for(let n=1;n<=cap;n++){ if(fsArr[n]>=bestFs*r || fsArr[n]>=26) return n; } return bestN; }
     // Ninguno alcanza el "target": se PREFIERE menos columnas — el MENOR nº cuyo tamaño esté
     // dentro del 90% del mejor (no se añade una columna por una mejora mínima, p.ej. Jesús amigo).
     for(let n=1;n<=cap;n++){ if(fsArr[n]>=bestFs*0.90) return n; }
@@ -3740,7 +3753,7 @@ class Component extends DCLogic {
       this.sectionDefs().forEach((def,i)=>{
         const secSongs=bySectionP[def.name]||[];
         if(!secSongs.length) return;
-        pages.push({el:this.renderSection(def.name,def.subtitle,'psec'+i,secSongs)});
+        pages.push({el:this.renderSection(def.name,def.subtitle,'psec'+i)});
         secSongs.forEach((s,si)=>{
           const st=this.state.songSettings[s.id]||{}; this._rSem=st.sem!==undefined?st.sem:0; this._rAcc=st.acc||'sharp';
           pages.push({el:this.renderSong({...s,sectionPage:si+1}, false, true)});
@@ -3765,7 +3778,7 @@ class Component extends DCLogic {
       defsp.forEach((def,i)=>{
         const secSongs=bySectionP[def.name]||[];
         if(!secSongs.length) return; // secciones sin canciones (p.ej. Misas) no muestran portada
-        pages.push({el:this.renderSection(def.name,def.subtitle,'sec'+i,secSongs)});
+        pages.push({el:this.renderSection(def.name,def.subtitle,'sec'+i)});
         secSongs.forEach((s,si)=>{ const st=this.state.songSettings[s.id]||{}; this._rSem=st.sem!==undefined?st.sem:0; this._rAcc=st.acc||'sharp'; pages.push({el:this.renderSong({...s,sectionPage:si+1})}); this._rSem=undefined; this._rAcc=undefined; });
       });
     }
