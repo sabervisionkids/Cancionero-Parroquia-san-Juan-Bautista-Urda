@@ -20,6 +20,28 @@
       navigator.serviceWorker.register('service-worker.js').catch(function (e) { console.warn('SW no registrado:', e); });
     });
   }
+  // Versión de esta página (debe coincidir con CACHE de service-worker.js). En iPad/iPhone la app
+  // instalada se queda abierta en segundo plano y al volver NO recarga: al volver a primer plano
+  // (y al abrir) se comprueba si hay versión nueva publicada y, si la hay, se recarga sola.
+  window.APP_VERSION = 'cantoral-v59';
+  (function(){
+    var busy=false, last=0;
+    function check(){
+      if(busy || !navigator.onLine) return; var now=Date.now(); if(now-last<20000) return; busy=true; last=now;
+      fetch('service-worker.js?t='+now,{cache:'no-store'}).then(function(r){ return r.ok?r.text():''; }).then(function(t){
+        var m=t && t.match(/const CACHE\s*=\s*'([^']+)'/);
+        if(m && m[1]!==window.APP_VERSION){
+          var k='cantoral_reload_'+m[1];
+          try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); }catch(_){}
+          try{ if(navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(function(g){ if(g) g.update(); }); }catch(_){}
+          setTimeout(function(){ location.reload(); },300);
+        }
+      }).catch(function(){}).then(function(){ busy=false; });
+    }
+    document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') check(); });
+    window.addEventListener('pageshow',check);
+    window.addEventListener('load',function(){ setTimeout(check,1500); });
+  })();
 </script>
 <script src="vendor/qrcode.min.js"></script>
 <script src="./support.js?v=2"></script>
@@ -2620,9 +2642,9 @@ class Component extends DCLogic {
   renderIndex(sections){
     const R=React.createElement,{rojo,negro,bg}=this.pal();
     const L=this._L||this._computeLayout();
-    const idxTitleFs=Math.round(Math.max(26,Math.min(48,L.pageW*0.05)));
+    const idxTitleFs=Math.round(Math.max(30,Math.min(58,L.pageW*0.068)));
     const gap=Math.round(Math.max(18,Math.min(44,L.availW*0.045)));
-    const U=(sec)=>2.7+sec.songs.length*1.75;          // altura aprox. de un grupo, en em
+    const U=(sec)=>2.3+sec.songs.length*1.75;          // altura aprox. de un grupo, en em
     // Reparto de grupos (secciones COMPLETAS, en orden) en n columnas minimizando la más alta.
     const split=(secs,n)=>{
       if(n<=1||secs.length<=1) return [secs];
@@ -2636,12 +2658,13 @@ class Component extends DCLogic {
     };
     const entryStyle={display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:'0.6em',textDecoration:'none',color:negro,padding:'0.24em 0.05em',borderBottom:'1px dotted rgba(0,0,0,.18)',cursor:'pointer',lineHeight:1.2};
     const group=(sec,i)=>R('div',{key:i,style:{marginBottom:'1em'}},
-      R('div',{style:{fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:'1.3em',lineHeight:1.15,color:rojo,marginBottom:'0.3em',borderBottom:'2px solid rgba(139,26,26,.45)',paddingBottom:'0.15em'}},sec.name),
+      R('div',{style:{fontFamily:"'Playfair Display',serif",fontWeight:700,fontSize:'0.8em',lineHeight:1.2,textTransform:'uppercase',letterSpacing:'.14em',color:rojo,marginBottom:'0.35em',borderBottom:'1px solid rgba(139,26,26,.4)',paddingBottom:'0.3em'}},sec.name),
       sec.songs.map((s,j)=>R('a',{key:j,onClick:(e)=>{e.preventDefault();this.goTo(s.id);},style:entryStyle},
         R('span',{style:{minWidth:0,overflowWrap:'anywhere'}},s.title),
         R('span',{style:{color:rojo,fontWeight:700,flexShrink:0,fontVariantNumeric:'tabular-nums'}},String(s.sectionPage||'')))));
     const pageStyle={overflow:'hidden',background:bg,display:'flex',flexDirection:'column',padding:(L.padY+8)+'px '+L.padX+'px'};
-    const titleEl=()=>R('div',{style:{fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontSize:idxTitleFs+'px',lineHeight:1.2,color:negro,textAlign:'center',marginBottom:'0.35em',flex:'0 0 auto'}},'Índice');
+    const rule=()=>R('span',{style:{flex:L.small?'0 1 1.2em':'0 1 3.2em',height:0,borderTop:'1px solid rgba(139,26,26,.55)',borderBottom:'1px solid rgba(139,26,26,.25)',paddingTop:'3px'}});
+    const titleEl=()=>R('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:'0.45em',fontFamily:"'Playfair Display',serif",fontStyle:'italic',fontWeight:700,fontSize:idxTitleFs+'px',lineHeight:1.15,color:rojo,margin:'0 0 0.45em',flex:'0 0 auto'}},rule(),R('span',null,'Índice'),rule());
     const availH=L.pageH-(L.padY+8)*2-Math.round(idxTitleFs*1.6);
     const makePage=(secs,key,id)=>{
       // Nº de columnas: el que permite la letra más grande (por alto y por ancho de los títulos).
@@ -2666,7 +2689,7 @@ class Component extends DCLogic {
   }
   // Punto de corte entre las dos páginas de índice (equilibradas por contenido).
   _indexHalf(sections){
-    const uarr=sections.map(s=>2.7+s.songs.length*1.75);
+    const uarr=sections.map(s=>2.3+s.songs.length*1.75);
     const utot=uarr.reduce((a,b)=>a+b,0);
     let acc=0, half=1, bestDiff=Infinity;
     for(let i=1;i<sections.length;i++){ acc+=uarr[i-1]; const d=Math.abs(acc-(utot-acc)); if(d<bestDiff){bestDiff=d;half=i;} }
